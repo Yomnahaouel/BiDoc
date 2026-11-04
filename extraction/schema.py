@@ -18,21 +18,17 @@ from typing import ClassVar
 
 from pydantic import BaseModel, Field, field_validator
 
+from extraction.normalisation import normaliser_chiffres, normaliser_date, normaliser_decimal
+
 ANNEE_MIN_EMISSION = 2015
 
 # Format tunisien : 7 chiffres, puis lettre de clé, puis catégorie (A/B/...),
 # puis 3 chiffres d'établissement. Ex. : 1234567/A/M/000
 RE_MATRICULE_FISCAL_TN = re.compile(r"^\d{7}/[A-Z]/[A-Z]/\d{3}$")
 
-# Chiffres arabo-indiens (٠-٩) → latins (0-9), pour accepter en entrée des valeurs
-# non encore normalisées (EF-17). La normalisation complète se fait en amont
-# (module extraction/normalisation.py, T19) ; ce mapping sert de garde-fou ici.
-_CHIFFRES_ARABO_INDIENS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
-
-
-def normaliser_chiffres(valeur: str) -> str:
-    """Convertit les chiffres arabo-indiens d'une chaîne en chiffres latins."""
-    return valeur.translate(_CHIFFRES_ARABO_INDIENS)
+# `normaliser_chiffres` est ré-exporté ici depuis extraction.normalisation
+# (T19) : conservé pour compatibilité, des tests et imports existants y
+# faisant référence via `extraction.schema.normaliser_chiffres`.
 
 
 class TypeDocument(str, Enum):
@@ -172,6 +168,28 @@ class Facture(BaseModel):
                 f"matricule fiscal non conforme au format tunisien attendu "
                 f"(ex. 1234567/A/M/000) : {v!r}"
             )
+        return v
+
+    @field_validator("date_emission", mode="before")
+    @classmethod
+    def _normaliser_date_emission(cls, v: object) -> object:
+        """Accepte le format ISO comme le format tunisien JJ/MM/AAAA (EF-17),
+        chiffres arabo-indiens compris (T19)."""
+        if isinstance(v, str):
+            return normaliser_date(v)
+        return v
+
+    @field_validator(
+        "sous_total_ht", "taux_tva", "montant_tva", "timbre_fiscal", "total_ttc", mode="before"
+    )
+    @classmethod
+    def _normaliser_valeur_decimale(cls, v: object) -> object:
+        """Accepte le séparateur décimal par virgule et les chiffres
+        arabo-indiens (EF-17, T19). `None` passe inchangé (champs optionnels)."""
+        if v is None:
+            return v
+        if isinstance(v, (str, int, float, Decimal)):
+            return normaliser_decimal(v)
         return v
 
     @field_validator("date_emission")

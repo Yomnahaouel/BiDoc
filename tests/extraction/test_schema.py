@@ -132,6 +132,27 @@ def test_score_confiance_hors_bornes_rejete():
         ScoreConfiance(valeurs={"numero_facture": 1.5})
 
 
+def test_facture_accepte_date_au_format_tunisien():
+    facture = Facture(**_facture_valide(date_emission="15/03/2026"))
+    assert facture.date_emission == date(2026, 3, 15)
+
+
+def test_facture_accepte_montants_avec_virgule_decimale():
+    facture = Facture(
+        **_facture_valide(
+            sous_total_ht="100,000",
+            montant_tva="19,000",
+            total_ttc="120,000",
+        )
+    )
+    assert facture.sous_total_ht == Decimal("100.000")
+
+
+def test_facture_accepte_taux_tva_en_chiffres_arabo_indiens():
+    facture = Facture(**_facture_valide(taux_tva="١٩"))
+    assert facture.taux_tva == Decimal("19")
+
+
 def test_tolerance_depend_de_la_devise():
     facture_tnd = Facture(**_facture_valide(devise=Devise.TND))
     facture_eur = Facture(

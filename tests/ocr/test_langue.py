@@ -62,12 +62,18 @@ def test_detecter_langue_depuis_texte_mixte():
     assert detecter_langue_depuis_texte(texte) == Langue.MIXTE
 
 
+_GRAINES_PAR_LANGUE = {Langue.FR: 101, Langue.AR: 102, Langue.MIXTE: 103}
+
+
 @pytest.mark.parametrize("langue_cible", [Langue.FR, Langue.AR, Langue.MIXTE])
 def test_detection_correcte_sur_jeu_de_documents_generes(tmp_path: Path, langue_cible):
     """Validation de bout en bout sur 15 documents générés par catégorie,
     à partir de la couche texte native (sans OCR) : la calibration des
-    seuils doit classer correctement la quasi-totalité des documents."""
-    rng = random.Random(100 + hash(langue_cible.value) % 1000)
+    seuils doit classer correctement la quasi-totalité des documents.
+
+    Graine fixe par langue (pas `hash(str)`, randomisé par processus Python
+    depuis PEP 456 — rendait ce test instable d'une exécution à l'autre)."""
+    rng = random.Random(_GRAINES_PAR_LANGUE[langue_cible])
     erreurs = 0
     n = 15
     for i in range(n):
