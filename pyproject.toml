@@ -55,3 +55,8 @@ select = ["E", "F", "I", "UP", "B"]
 # UP042 : on garde `class X(str, Enum)` plutôt que `StrEnum` pour une compatibilité
 # explicite avec la sérialisation Pydantic v2 utilisée dans tout le projet.
 ignore = ["E501", "UP042"]
+
+[tool.ruff.lint.flake8-bugbear]
+# B008 : `Depends(...)` en valeur par défaut d'argument est l'idiome standard
+# de FastAPI (pas un appel mutable dangereux comme le redoute flake8-bugbear).
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query"]
