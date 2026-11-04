@@ -56,6 +56,14 @@ def _contient_arabe(texte: str) -> bool:
     return any("؀" <= c <= "ۿ" for c in texte)
 
 
+def _est_caractere_arabe(c: str) -> bool:
+    """Teste l'appartenance aux blocs Unicode arabes, *y compris* les formes
+    présentatives (U+FB50–FDFF, U+FE70–FEFF) produites par `arabic_reshaper` :
+    après reshaping, les lettres ne sont plus dans le bloc arabe de base."""
+    cp = ord(c)
+    return (0x0600 <= cp <= 0x06FF) or (0x0750 <= cp <= 0x077F) or (0xFB50 <= cp <= 0xFDFF) or (0xFE70 <= cp <= 0xFEFF)
+
+
 def preparer_texte(texte: str) -> tuple[str, bool]:
     """Prépare une chaîne pour le dessin : reshape + bidi si elle contient de
     l'arabe. Retourne (texte_pret_a_dessiner, est_arabe)."""
@@ -64,19 +72,52 @@ def preparer_texte(texte: str) -> tuple[str, bool]:
     return texte, False
 
 
+def _decouper_en_segments(texte: str) -> list[tuple[str, bool]]:
+    """Découpe une chaîne déjà préparée (reshape + bidi) en segments
+    contigus (texte, est_arabe), pour pouvoir dessiner chaque segment avec
+    la police qui possède ses glyphes.
+
+    Nécessaire car une police arabe (ex. Noto Naskh Arabic) ne couvre
+    généralement pas les lettres latines : dessiner une chaîne mixte
+    « Client: اسم » entièrement avec la police arabe fait disparaître
+    silencieusement le mot « Client » (glyphes absents). Les espaces sont
+    rattachés au segment en cours pour éviter des coupures artificielles au
+    milieu d'un groupe de mots de même script.
+    """
+    segments: list[tuple[str, bool]] = []
+    courant: list[str] = []
+    courant_arabe: bool | None = None
+    for c in texte:
+        arabe = _est_caractere_arabe(c) if not c.isspace() else courant_arabe
+        if courant_arabe is None:
+            courant_arabe = bool(arabe)
+        if arabe is not None and arabe != courant_arabe and courant:
+            segments.append(("".join(courant), courant_arabe))
+            courant = []
+            courant_arabe = arabe
+        courant.append(c)
+    if courant:
+        segments.append(("".join(courant), bool(courant_arabe)))
+    return segments
+
+
 def _dessiner_texte(cnv: canvas.Canvas, x: float, y: float, texte: str, taille: int, *, police_arabe: str, police_latine: str, ancrage_droite: bool = False) -> None:
-    texte_pret, est_arabe = preparer_texte(texte)
-    cnv.setFont(police_arabe if est_arabe else police_latine, taille)
-    if est_arabe:
-        # `python-bidi` a déjà réordonné la chaîne en ordre visuel gauche→droite :
-        # il faut donc toujours l'ancrer à gauche (drawString), jamais à droite.
-        # Un ancrage à droite ferait déborder le texte hors de la page, car il
-        # s'étendrait vers la gauche sans limite depuis `x`.
-        cnv.drawString(x, y, texte_pret)
-    elif ancrage_droite:
-        cnv.drawRightString(x, y, texte_pret)
-    else:
-        cnv.drawString(x, y, texte_pret)
+    texte_pret, _ = preparer_texte(texte)
+    segments = _decouper_en_segments(texte_pret)
+
+    def police_de(est_arabe: bool) -> str:
+        return police_arabe if est_arabe else police_latine
+
+    largeurs = [pdfmetrics.stringWidth(t, police_de(a), taille) for t, a in segments]
+    # `python-bidi` a déjà réordonné la chaîne en ordre visuel gauche→droite :
+    # on ancre donc toujours le dessin via drawString, en calculant le point
+    # de départ à partir de `x` (ancrage gauche) ou de `x` moins la largeur
+    # totale (ancrage droite), jamais via drawRightString sur du texte arabe.
+    cx = x - sum(largeurs) if ancrage_droite else x
+    for (segment, est_arabe), largeur in zip(segments, largeurs, strict=True):
+        cnv.setFont(police_de(est_arabe), taille)
+        cnv.drawString(cx, y, segment)
+        cx += largeur
 
 
 def rendre_facture_pdf(facture: Facture, chemin_pdf: Path) -> None:

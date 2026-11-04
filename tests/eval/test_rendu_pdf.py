@@ -46,6 +46,17 @@ def test_ecrire_verite_terrain_est_un_json_valide(tmp_path: Path):
     assert "confiance" in donnees
 
 
+def test_decouper_en_segments_separe_latin_et_arabe():
+    from eval.rendu_pdf import _decouper_en_segments
+
+    texte_pret, _ = preparer_texte("Client: كريم البوعزيزي")
+    segments = _decouper_en_segments(texte_pret)
+    # Au moins un segment latin ("Client:") et un segment arabe doivent
+    # apparaître séparément, pour être dessinés avec des polices différentes.
+    assert any(not est_arabe and "Client" in s for s, est_arabe in segments)
+    assert any(est_arabe for _, est_arabe in segments)
+
+
 def test_texte_arabe_long_nest_pas_tronque(tmp_path: Path):
     """Régression : un ancrage à droite (drawRightString) sur du texte déjà mis
     en ordre visuel par python-bidi le fait déborder hors de la page pour tout

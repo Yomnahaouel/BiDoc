@@ -1,11 +1,15 @@
 FROM python:3.11-slim
 
+ENV DEBIAN_FRONTEND=noninteractive
+
 # Tesseract avec les modèles français et arabe (EF-03, EF-04).
+# fonts-noto-core fournit NotoNaskhArabic-Regular.ttf, utilisé par
+# eval/polices.py pour le rendu PDF des factures synthétiques en arabe.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     tesseract-ocr \
     tesseract-ocr-fra \
     tesseract-ocr-ara \
-    fonts-noto-naskh-arabic \
+    fonts-noto-core \
     fonts-dejavu-core \
     libgl1 \
     libglib2.0-0 \
