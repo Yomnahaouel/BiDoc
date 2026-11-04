@@ -70,17 +70,23 @@ sémantique en arabe par le LLM.
 
 ---
 
-## S4 — Validation, stockage, API (5 j) — EF-07 à EF-11 · **jalon MVP**
+## S4 — Validation, stockage, API (5 j) — EF-07 à EF-11 · **jalon MVP ✅ validé** (202 tests, ruff propre)
 
 | ID | Tâche | Estim. | Dépend de | Critère de fin |
 |---|---|---|---|---|
-| T21 🔴 | Règles métier : regex du matricule fiscal, TVA ∈ {0, 7, 13, 19}, HT = Σ lignes, TVA = HT × taux, TTC = HT + TVA + timbre, date entre 2015 et l'année en cours | 1 | T04 | EF-07 ; un test par règle |
-| T22 🔴 | Score de confiance par champ, `regles_echouees`, `necessite_relecture` (seuil 0,80) | 0,5 | T21, T13 | EF-07, EF-08 |
-| T23 🔴 | Modèles SQLAlchemy (documents, champs, journal), SQLite en dev, PostgreSQL dans Docker | 1 | T01 | EF-09 |
-| T24 🔴 | Service pipeline de bout en bout : lecture → extraction → validation → enregistrement, avec `duree_traitement_ms` | 0,5 | T13, T18, T22, T23 | Un appel de fonction traite un fichier |
-| T25 🔴 | FastAPI : `POST /documents` (BackgroundTasks, retourne un id), `GET /documents/{id}` (statut + résultat), gestion des erreurs | 1 | T24 | EF-10, EF-11 ; Swagger à jour |
-| T26 | Compose complet api + postgres, test de fumée | 0,5 | T25, T02 | `docker compose up` puis envoi d'un fichier → résultat |
-| T27 | Test de bout en bout du MVP | 0,5 | T26 | **Jalon MVP validé** |
+| T21 🔴 ✅ | Règles métier : HT = Σ lignes, TVA = HT × taux, TTC = HT + TVA + timbre (les règles de format par champ — matricule fiscal, taux de TVA, date — sont déjà dans le schéma Pydantic, T04) | 1 | T04 | [validation/regles.py](validation/regles.py) — EF-07 ; 9 tests |
+| T22 🔴 ✅ | Score de confiance par champ, `regles_echouees`, `necessite_relecture` (seuil 0,80) | 0,5 | T21, T13 | [validation/score.py](validation/score.py) — EF-07, EF-08 ; 9 tests |
+| T23 🔴 ✅ | Modèles SQLAlchemy (documents, champs, journal), SQLite en dev, PostgreSQL dans Docker | 1 | T01 | [storage/modeles.py](storage/modeles.py) — EF-09 ; 6 tests, vérifié avec un vrai PostgreSQL |
+| T24 🔴 ✅ | Service pipeline de bout en bout : lecture → extraction → validation → enregistrement, avec `duree_traitement_ms` | 0,5 | T13, T18, T22, T23 | [api/pipeline.py](api/pipeline.py) — 4 tests |
+| T25 🔴 ✅ | FastAPI : `POST /documents` (BackgroundTasks, retourne un id), `GET /documents/{id}` (statut + résultat), gestion des erreurs | 1 | T24 | [api/main.py](api/main.py) — EF-10, EF-11 ; Swagger à jour ; vérifié avec un serveur uvicorn réel et un vrai appel Groq (2.8s, score 1.0) |
+| T26 ✅ | `docker compose up` complet (API + PostgreSQL), test de fumée | 0,5 | T25, T02 | Vérifié réellement : build + up, upload d'un document via l'API conteneurisée, traitement complet (vrai Groq, vrai PostgreSQL), aucune erreur en log. Bug trouvé et corrigé en cours de route (variable d'environnement vide prise pour un nom de modèle valide) |
+| T27 ✅ | Test de bout en bout du MVP | 0,5 | T26 | [tests/test_mvp_e2e.py](tests/test_mvp_e2e.py) — chaque exigence EF-01 à EF-11 tracée explicitement ; chemin `texte_direct` testé localement, chemin OCR vérifié réellement en conteneur Docker (Tesseract) |
+
+**🎯 Jalon MVP validé** : le produit minimum viable (EF-01 à EF-11) fonctionne de bout en
+bout — accepter un document, détecter texte direct/scan, OCR si besoin, détecter la
+langue, extraire via LLM avec relance sur sortie non conforme, valider et scorer,
+enregistrer en base, exposer via API REST documentée. Vérifié avec de vraies
+dépendances (Tesseract, PostgreSQL, API Groq), pas seulement des simulations.
 
 ---
 
