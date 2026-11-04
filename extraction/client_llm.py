@@ -1,0 +1,155 @@
+"""Client LLM abstrait, interchangeable entre Gemini et Groq (T15).
+
+Les deux fournisseurs offrent une API gratuite sans carte bancaire (cf.
+docs/CAHIER_DES_CHARGES.md, « Technologies retenues »). Le choix se fait par
+la variable d'environnement `LLM_PROVIDER` (.env) ; le reste du pipeline
+(extraction/extracteur.py, T18) ne dépend que de l'interface `ClientLLM`, pas
+d'un fournisseur en particulier.
+
+Aucun appel réseau réel n'est fait dans les tests de ce module : la
+construction de la requête et l'analyse de la réponse sont testées via un
+transport HTTP simulé (`httpx.MockTransport`), sans clé d'API.
+"""
+
+from __future__ import annotations
+
+import os
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+
+import httpx
+
+TIMEOUT_SECONDES_PAR_DEFAUT = 30.0
+
+MODELE_GEMINI_PAR_DEFAUT = "gemini-2.0-flash"
+MODELE_GROQ_PAR_DEFAUT = "llama-3.3-70b-versatile"
+
+
+class ErreurLLM(Exception):
+    """Erreur générique d'appel au LLM."""
+
+
+class ErreurQuotaLLM(ErreurLLM):
+    """Quota de l'offre gratuite dépassé (HTTP 429)."""
+
+
+class ErreurReseauLLM(ErreurLLM):
+    """Erreur réseau ou délai d'attente dépassé."""
+
+
+class ErreurConfigurationLLM(ErreurLLM):
+    """Clé d'API manquante ou fournisseur inconnu."""
+
+
+class ClientLLM(ABC):
+    """Interface commune : un fournisseur reçoit un prompt, retourne du texte
+    brut (censé être du JSON — la validation est à la charge de l'appelant,
+    cf. extraction/extracteur.py, T18)."""
+
+    @abstractmethod
+    def generer(self, prompt: str) -> str: ...
+
+
+@dataclass
+class ClientGemini(ClientLLM):
+    """Appelle l'API Gemini (`generateContent`), en mode sortie JSON forcée."""
+
+    cle_api: str
+    modele: str = MODELE_GEMINI_PAR_DEFAUT
+    timeout: float = TIMEOUT_SECONDES_PAR_DEFAUT
+    client_http: httpx.Client | None = None
+
+    def generer(self, prompt: str) -> str:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.modele}:generateContent"
+        payload = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {"responseMimeType": "application/json"},
+        }
+        client = self.client_http or httpx.Client(timeout=self.timeout)
+        try:
+            reponse = client.post(url, params={"key": self.cle_api}, json=payload)
+        except httpx.TimeoutException as exc:
+            raise ErreurReseauLLM(f"Délai d'attente dépassé (Gemini) : {exc}") from exc
+        except httpx.RequestError as exc:
+            raise ErreurReseauLLM(f"Erreur réseau (Gemini) : {exc}") from exc
+        finally:
+            if self.client_http is None:
+                client.close()
+
+        if reponse.status_code == 429:
+            raise ErreurQuotaLLM("Quota Gemini dépassé (HTTP 429).")
+        if reponse.status_code >= 400:
+            raise ErreurLLM(f"Erreur Gemini HTTP {reponse.status_code} : {reponse.text[:500]}")
+
+        donnees = reponse.json()
+        try:
+            return donnees["candidates"][0]["content"]["parts"][0]["text"]
+        except (KeyError, IndexError) as exc:
+            raise ErreurLLM(f"Réponse Gemini inattendue : {donnees!r}") from exc
+
+
+@dataclass
+class ClientGroq(ClientLLM):
+    """Appelle l'API Groq (compatible OpenAI, `/chat/completions`), en mode
+    sortie JSON forcée (`response_format: json_object`)."""
+
+    cle_api: str
+    modele: str = MODELE_GROQ_PAR_DEFAUT
+    timeout: float = TIMEOUT_SECONDES_PAR_DEFAUT
+    client_http: httpx.Client | None = None
+
+    def generer(self, prompt: str) -> str:
+        url = "https://api.groq.com/openai/v1/chat/completions"
+        payload = {
+            "model": self.modele,
+            "messages": [{"role": "user", "content": prompt}],
+            "response_format": {"type": "json_object"},
+        }
+        en_tete = {"Authorization": f"Bearer {self.cle_api}"}
+        client = self.client_http or httpx.Client(timeout=self.timeout)
+        try:
+            reponse = client.post(url, headers=en_tete, json=payload)
+        except httpx.TimeoutException as exc:
+            raise ErreurReseauLLM(f"Délai d'attente dépassé (Groq) : {exc}") from exc
+        except httpx.RequestError as exc:
+            raise ErreurReseauLLM(f"Erreur réseau (Groq) : {exc}") from exc
+        finally:
+            if self.client_http is None:
+                client.close()
+
+        if reponse.status_code == 429:
+            raise ErreurQuotaLLM("Quota Groq dépassé (HTTP 429).")
+        if reponse.status_code >= 400:
+            raise ErreurLLM(f"Erreur Groq HTTP {reponse.status_code} : {reponse.text[:500]}")
+
+        donnees = reponse.json()
+        try:
+            return donnees["choices"][0]["message"]["content"]
+        except (KeyError, IndexError) as exc:
+            raise ErreurLLM(f"Réponse Groq inattendue : {donnees!r}") from exc
+
+
+def obtenir_client(fournisseur: str | None = None) -> ClientLLM:
+    """Construit le client LLM à partir des variables d'environnement
+    (`.env`) : `LLM_PROVIDER` (gemini ou groq), `GEMINI_API_KEY` /
+    `GROQ_API_KEY`, et optionnellement `GEMINI_MODEL` / `GROQ_MODEL`.
+
+    C'est le seul point du code qui choisit un fournisseur concret : changer
+    de fournisseur se fait en modifiant `.env`, pas le code appelant.
+    """
+    fournisseur = (fournisseur or os.environ.get("LLM_PROVIDER", "gemini")).strip().lower()
+    timeout = float(os.environ.get("LLM_TIMEOUT_SECONDS", TIMEOUT_SECONDES_PAR_DEFAUT))
+
+    if fournisseur == "gemini":
+        cle = os.environ.get("GEMINI_API_KEY")
+        if not cle:
+            raise ErreurConfigurationLLM("GEMINI_API_KEY manquante dans l'environnement (.env).")
+        return ClientGemini(cle_api=cle, modele=os.environ.get("GEMINI_MODEL", MODELE_GEMINI_PAR_DEFAUT), timeout=timeout)
+
+    if fournisseur == "groq":
+        cle = os.environ.get("GROQ_API_KEY")
+        if not cle:
+            raise ErreurConfigurationLLM("GROQ_API_KEY manquante dans l'environnement (.env).")
+        return ClientGroq(cle_api=cle, modele=os.environ.get("GROQ_MODEL", MODELE_GROQ_PAR_DEFAUT), timeout=timeout)
+
+    raise ErreurConfigurationLLM(f"Fournisseur LLM inconnu : {fournisseur!r} (attendu : gemini ou groq).")
