@@ -20,6 +20,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session, sessionmaker
 
 from api.pipeline import creer_document_en_cours, traiter_document
+from api.statistiques import calculer_statistiques
 from extraction.cache import CacheLLM
 from extraction.client_llm import ClientLLM, obtenir_client
 from ingestion.detection import FormatNonSupporte, detecter_type_fichier
@@ -129,6 +130,15 @@ class HistoriqueReponse(BaseModel):
     documents: list[DocumentResumeReponse]
 
 
+class StatistiquesReponse(BaseModel):
+    volume_total: int
+    volume_par_statut: dict[str, int]
+    volume_par_langue: dict[str, int]
+    taux_relecture_par_langue: dict[str, float]
+    confiance_moyenne_par_champ: dict[str, float]
+    taux_reussite_par_champ: dict[str, float]
+
+
 def _champ_vers_reponse(champ) -> ChampReponse:
     return ChampReponse(
         nom=champ.nom,
@@ -212,6 +222,21 @@ async def envoyer_document(
     taches_de_fond.add_task(_traiter_en_arriere_plan, fabrique, document.identifiant_public, chemin, client, cache)
 
     return DocumentEnvoyeReponse(id=document.identifiant_public, statut=document.statut.value)
+
+
+@app.get("/statistiques", response_model=StatistiquesReponse)
+def statistiques(session: Session = Depends(dependance_session)) -> StatistiquesReponse:
+    """EF-14 : volume traité, taux de réussite par champ, comparaison par
+    langue — alimente le tableau de bord de qualité (T30/T31)."""
+    stats = calculer_statistiques(session)
+    return StatistiquesReponse(
+        volume_total=stats.volume_total,
+        volume_par_statut=stats.volume_par_statut,
+        volume_par_langue=stats.volume_par_langue,
+        taux_relecture_par_langue=stats.taux_relecture_par_langue,
+        confiance_moyenne_par_champ=stats.confiance_moyenne_par_champ,
+        taux_reussite_par_champ=stats.taux_reussite_par_champ,
+    )
 
 
 @app.get("/documents", response_model=HistoriqueReponse)

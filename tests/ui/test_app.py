@@ -1,4 +1,4 @@
-"""Tests de l'interface Streamlit (T30, EF-13 — volet interface).
+"""Tests de l'interface Streamlit (T30-T31, EF-13, EF-14).
 
 Les fonctions utilitaires (sans appel `st.*`) sont testées directement.
 Le rendu de page est testé via `streamlit.testing.v1.AppTest`, qui exécute
@@ -6,6 +6,11 @@ le script dans un espace de noms isolé (pas le module importé par ce
 fichier de test) : les appels réseau sont donc simulés en patchant
 directement `requests.get` / `requests.post` / `requests.patch`, pas les
 fonctions de `ui.app`, qui ne seraient pas vues par le script sandboxé.
+
+Les trois onglets (`st.tabs`) exécutent tous leur contenu à chaque script
+run, qu'ils soient visuellement actifs ou non : toute simulation de
+`requests.get` doit donc répondre à `/documents` (historique) et à
+`/statistiques` (tableau de bord), pas seulement à l'URL testée.
 """
 
 from __future__ import annotations
@@ -22,6 +27,16 @@ from ui.app import est_sous_le_seuil, valeur_a_afficher
 # au fichier appelant, pas à la racine du projet / au répertoire courant.
 CHEMIN_APP = str(Path(__file__).resolve().parents[2] / "ui" / "app.py")
 
+HISTORIQUE_VIDE = {"total": 0, "documents": []}
+STATISTIQUES_VIDES = {
+    "volume_total": 0,
+    "volume_par_statut": {},
+    "volume_par_langue": {},
+    "taux_relecture_par_langue": {},
+    "confiance_moyenne_par_champ": {},
+    "taux_reussite_par_champ": {},
+}
+
 
 def _reponse_factice(donnees, statut_code: int = 200):
     reponse = SimpleNamespace()
@@ -29,6 +44,24 @@ def _reponse_factice(donnees, statut_code: int = 200):
     reponse.json = lambda: donnees
     reponse.raise_for_status = lambda: None
     return reponse
+
+
+def _routeur_get(reponses_par_suffixe: dict[str, object]):
+    """Construit un faux `requests.get` : répond selon le suffixe de l'URL
+    demandée, avec l'historique et les statistiques vides par défaut (les
+    deux sont toujours appelés, un onglet par onglet, à chaque run)."""
+    base = {"/documents": HISTORIQUE_VIDE, "/statistiques": STATISTIQUES_VIDES}
+    base.update(reponses_par_suffixe)
+
+    def faux_get(url, **kwargs):
+        for suffixe, donnees in base.items():
+            if url.endswith(suffixe):
+                if isinstance(donnees, tuple):
+                    return _reponse_factice(donnees[0], statut_code=donnees[1])
+                return _reponse_factice(donnees)
+        raise AssertionError(f"URL inattendue : {url}")
+
+    return faux_get
 
 
 def test_est_sous_le_seuil():
@@ -48,7 +81,7 @@ def test_valeur_a_afficher_avec_correction():
 
 
 def test_page_se_charge_sans_erreur(monkeypatch):
-    monkeypatch.setattr(requests, "get", lambda *a, **k: _reponse_factice({"total": 0, "documents": []}))
+    monkeypatch.setattr(requests, "get", _routeur_get({}))
 
     at = AppTest.from_file(CHEMIN_APP)
     at.run()
@@ -58,32 +91,14 @@ def test_page_se_charge_sans_erreur(monkeypatch):
 
 
 def test_onglet_historique_affiche_le_total(monkeypatch):
-    def faux_get(url, **kwargs):
-        if url.endswith("/documents"):
-            return _reponse_factice(
-                {
-                    "total": 2,
-                    "documents": [
-                        {
-                            "id": "a",
-                            "nom_fichier": "f1.pdf",
-                            "statut": "termine",
-                            "langue": "fr",
-                            "necessite_relecture": False,
-                        },
-                        {
-                            "id": "b",
-                            "nom_fichier": "f2.pdf",
-                            "statut": "termine",
-                            "langue": "ar",
-                            "necessite_relecture": True,
-                        },
-                    ],
-                }
-            )
-        raise AssertionError(f"URL inattendue : {url}")
-
-    monkeypatch.setattr(requests, "get", faux_get)
+    historique = {
+        "total": 2,
+        "documents": [
+            {"id": "a", "nom_fichier": "f1.pdf", "statut": "termine", "langue": "fr", "necessite_relecture": False},
+            {"id": "b", "nom_fichier": "f2.pdf", "statut": "termine", "langue": "ar", "necessite_relecture": True},
+        ],
+    }
+    monkeypatch.setattr(requests, "get", _routeur_get({"/documents": historique}))
 
     at = AppTest.from_file(CHEMIN_APP)
     at.run()
@@ -109,15 +124,7 @@ def test_consulter_document_affiche_les_champs(monkeypatch):
             {"nom": "fournisseur_nom", "valeur": "Société X", "confiance": 0.50, "valeur_corrigee": None},
         ],
     }
-
-    def faux_get(url, **kwargs):
-        if url.endswith("/documents"):
-            return _reponse_factice({"total": 0, "documents": []})
-        if url.endswith("/documents/doc-1"):
-            return _reponse_factice(document)
-        raise AssertionError(f"URL inattendue : {url}")
-
-    monkeypatch.setattr(requests, "get", faux_get)
+    monkeypatch.setattr(requests, "get", _routeur_get({"/documents/doc-1": document}))
 
     at = AppTest.from_file(CHEMIN_APP)
     at.run()
@@ -130,12 +137,9 @@ def test_consulter_document_affiche_les_champs(monkeypatch):
 
 
 def test_document_introuvable_affiche_une_erreur(monkeypatch):
-    def faux_get(url, **kwargs):
-        if url.endswith("/documents"):
-            return _reponse_factice({"total": 0, "documents": []})
-        return _reponse_factice({"detail": "introuvable"}, statut_code=404)
-
-    monkeypatch.setattr(requests, "get", faux_get)
+    monkeypatch.setattr(
+        requests, "get", _routeur_get({"/documents/id-inexistant": ({"detail": "introuvable"}, 404)})
+    )
 
     at = AppTest.from_file(CHEMIN_APP)
     at.run()
@@ -143,3 +147,31 @@ def test_document_introuvable_affiche_une_erreur(monkeypatch):
 
     assert not at.exception
     assert any("introuvable" in e.value.lower() for e in at.error)
+
+
+def test_tableau_de_bord_affiche_les_metriques(monkeypatch):
+    stats = {
+        "volume_total": 10,
+        "volume_par_statut": {"termine": 8, "echec": 2},
+        "volume_par_langue": {"fr": 5, "ar": 3},
+        "taux_relecture_par_langue": {"fr": 0.1, "ar": 0.4},
+        "confiance_moyenne_par_champ": {"numero_facture": 0.9},
+        "taux_reussite_par_champ": {"numero_facture": 0.9},
+    }
+    monkeypatch.setattr(requests, "get", _routeur_get({"/statistiques": stats}))
+
+    at = AppTest.from_file(CHEMIN_APP)
+    at.run()
+
+    assert not at.exception
+    valeurs_metriques = [m.value for m in at.metric]
+    assert "10" in valeurs_metriques
+
+
+def test_tableau_de_bord_vide_sans_erreur(monkeypatch):
+    monkeypatch.setattr(requests, "get", _routeur_get({}))
+
+    at = AppTest.from_file(CHEMIN_APP)
+    at.run()
+
+    assert not at.exception

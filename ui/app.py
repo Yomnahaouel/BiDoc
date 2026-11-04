@@ -56,6 +56,12 @@ def lister_historique(url_api: str, **filtres: Any) -> dict[str, Any]:
     return reponse.json()
 
 
+def obtenir_statistiques(url_api: str) -> dict[str, Any]:
+    reponse = requests.get(f"{url_api}/statistiques")
+    reponse.raise_for_status()
+    return reponse.json()
+
+
 def corriger_champ(url_api: str, identifiant: str, nom_champ: str, valeur: Any) -> dict[str, Any]:
     reponse = requests.patch(f"{url_api}/documents/{identifiant}/champs/{nom_champ}", json={"valeur": valeur})
     reponse.raise_for_status()
@@ -122,12 +128,52 @@ def _afficher_historique(url_api: str) -> None:
             st.rerun()
 
 
+def _afficher_tableau_de_bord(url_api: str) -> None:
+    stats = obtenir_statistiques(url_api)
+
+    if stats["volume_total"] == 0:
+        st.info("Aucun document traité pour le moment.")
+        return
+
+    colonne_volume, colonne_statuts = st.columns(2)
+    colonne_volume.metric("Documents traités", stats["volume_total"])
+    with colonne_statuts:
+        st.write("Par statut :")
+        st.write(stats["volume_par_statut"])
+
+    st.subheader("Comparaison par langue")
+    if stats["volume_par_langue"]:
+        colonne_volume_langue, colonne_relecture_langue = st.columns(2)
+        with colonne_volume_langue:
+            st.write("Volume par langue")
+            st.bar_chart(stats["volume_par_langue"])
+        with colonne_relecture_langue:
+            st.write("Taux de relecture par langue")
+            st.bar_chart(stats["taux_relecture_par_langue"])
+    else:
+        st.caption("Aucun document traité avec succès pour le moment.")
+
+    st.subheader("Taux de réussite par champ")
+    st.caption(
+        "Proportion d'extractions dont la confiance est au moins égale au seuil "
+        "de relecture — meilleur indicateur disponible en production, sans "
+        "vérité terrain (cf. l'évaluation sur jeu annoté, T08/T32, pour une "
+        "exactitude réelle)."
+    )
+    if stats["taux_reussite_par_champ"]:
+        st.bar_chart(stats["taux_reussite_par_champ"])
+    else:
+        st.caption("Aucun champ extrait pour le moment.")
+
+
 def principal() -> None:
     st.set_page_config(page_title="BiDoc — Relecture de factures", layout="wide")
     st.title("BiDoc — Extraction de factures bilingues FR/AR")
 
     url_api = construire_url_api()
-    onglet_envoi, onglet_historique = st.tabs(["Envoyer un document", "Historique"])
+    onglet_envoi, onglet_historique, onglet_tableau_de_bord = st.tabs(
+        ["Envoyer un document", "Historique", "Tableau de bord"]
+    )
 
     with onglet_envoi:
         fichier = st.file_uploader("Facture (PDF, PNG, JPEG)", type=["pdf", "png", "jpg", "jpeg"])
@@ -144,6 +190,9 @@ def principal() -> None:
 
     with onglet_historique:
         _afficher_historique(url_api)
+
+    with onglet_tableau_de_bord:
+        _afficher_tableau_de_bord(url_api)
 
 
 if __name__ == "__main__":
