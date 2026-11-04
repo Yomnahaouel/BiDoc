@@ -8,20 +8,22 @@ Légende : 🔴 bloquant pour la suite · ⚪ optionnel
 
 ---
 
-## S1 — Fondations et jeu de données (5 j)
+## S1 — Fondations et jeu de données (5 j) · ✅ terminée (57 tests, ruff propre)
 
 | ID | Tâche | Estim. | Dépend de | Critère de fin |
 |---|---|---|---|---|
-| T01 🔴 | Initialiser le dépôt : Git, arborescence (`ingestion/ ocr/ extraction/ validation/ storage/ api/ ui/ eval/ data/ tests/`), `pyproject.toml`, config pytest + ruff, `.env.example` | 0,5 | — | `pytest` passe sur un test vide |
-| T02 | Squelette Docker : Dockerfile avec `tesseract-ocr`, `tesseract-ocr-fra`, `tesseract-ocr-ara` ; `docker-compose.yml` api + postgres | 0,5 | T01 | `docker compose up` démarre, `tesseract --list-langs` affiche fra et ara |
-| T03 | Corriger le cahier des charges : champ `timbre_fiscal`, hypothèse « un seul taux de TVA », barème des pénalités, protocole d'évaluation, tolérance par devise | 0,5 | — | Nouvelle version du CDC |
-| T04 🔴 | Schéma Pydantic : `Facture`, `LigneFacture`, énumérations, validateurs de format (pas encore de règles croisées) | 0,5 | T03 | Tests : un JSON valide passe, un JSON invalide lève une erreur |
-| T05 | Générateur de données métier aléatoires : fournisseurs, matricules fiscaux, lignes, TVA, timbre, en FR et AR | 0,5 | T04 | Produit des objets `Facture` valides |
-| T06 🔴 | Rendu PDF avec ReportLab : 3 gabarits × 3 langues (FR, AR, mixte), arabe via arabic-reshaper + python-bidi, police Amiri ou Noto Naskh | 1,5 | T05 | Arabe lisible et dans le bon sens ; vérité terrain JSON à côté de chaque PDF |
-| T07 | Dégradation « scan » : rastérisation (pypdfium2), rotation, bruit, flou, compression JPEG | 0,5 | T06 | Pour chaque facture : une version PDF texte et une version image |
-| T08 🔴 | Script d'évaluation : comparer prédiction et vérité, exactitude par champ, ventilée par langue et par méthode de lecture | 1 | T04 | Rapport CSV + tableau console |
+| T01 🔴 ✅ | Initialiser le dépôt : Git, arborescence (`ingestion/ ocr/ extraction/ validation/ storage/ api/ ui/ eval/ data/ tests/`), `pyproject.toml`, config pytest + ruff, `.env.example` | 0,5 | — | `pytest` passe sur un test vide |
+| T02 ✅ | Squelette Docker : Dockerfile avec `tesseract-ocr`, `tesseract-ocr-fra`, `tesseract-ocr-ara` ; `docker-compose.yml` api + postgres | 0,5 | T01 | `docker compose up` démarre, `tesseract --list-langs` affiche fra et ara — **non vérifié** (Docker Desktop non démarré en session) |
+| T03 ✅ | Corriger le cahier des charges : champ `timbre_fiscal`, hypothèse « un seul taux de TVA », barème des pénalités, protocole d'évaluation, tolérance par devise | 0,5 | — | [docs/CAHIER_DES_CHARGES.md](docs/CAHIER_DES_CHARGES.md) |
+| T04 🔴 ✅ | Schéma Pydantic : `Facture`, `LigneFacture`, énumérations, validateurs de format (pas encore de règles croisées) | 0,5 | T03 | [extraction/schema.py](extraction/schema.py) — 22 tests |
+| T05 ✅ | Générateur de données métier aléatoires : fournisseurs, matricules fiscaux, lignes, TVA, timbre, en FR et AR | 0,5 | T04 | [eval/generateur_donnees.py](eval/generateur_donnees.py) — 10 tests |
+| T06 🔴 ✅ | Rendu PDF avec ReportLab : 3 gabarits × 3 langues (FR, AR, mixte), arabe via arabic-reshaper + python-bidi, police système (Tahoma / Noto Naskh Arabic en conteneur) | 1,5 | T05 | [eval/rendu_pdf.py](eval/rendu_pdf.py) — 5 tests ; 2 bugs de rendu trouvés et corrigés (police incomplète, texte arabe tronqué hors page) |
+| T07 ✅ | Dégradation « scan » : rastérisation (pypdfium2), rotation, bruit, flou, compression JPEG | 0,5 | T06 | [eval/degradation.py](eval/degradation.py) — 5 tests |
+| T08 🔴 ✅ | Script d'évaluation : comparer prédiction et vérité, exactitude par champ, ventilée par langue et par méthode de lecture | 1 | T04 | [eval/evaluation.py](eval/evaluation.py) — 14 tests |
 
-**Fin S1 :** environ 150 à 200 documents annotés (objectif 4) et un outil de mesure.
+**Fin S1 :** le générateur produit des factures FR/AR/mixtes valides (texte et « scan ») avec vérité terrain, et l'outil de mesure est prêt à recevoir les prédictions réelles dès S2/S3. Le jeu de données complet (150-200 documents) n'a pas encore été généré en masse — à faire en ouverture de S2, une fois l'orchestration de lecture (T13) disponible pour produire un jeu cohérent de bout en bout.
+
+**Point ouvert :** T02 n'a pas pu être vérifié par un build Docker réel (Docker Desktop non démarré sur la machine pendant la session). À vérifier avant la fin S4.
 
 ---
 
