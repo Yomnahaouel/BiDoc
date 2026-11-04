@@ -77,7 +77,11 @@ class ResultatDocument:
     `texte_source` (optionnel) : le texte lu par le pipeline (T13), avant
     extraction LLM — non nécessaire au calcul de l'exactitude (T08), mais
     utilisé par l'analyse d'erreurs (T32, eval/analyse_erreurs.py) pour
-    distinguer une erreur d'OCR d'une erreur d'extraction sémantique."""
+    distinguer une erreur d'OCR d'une erreur d'extraction sémantique.
+
+    `confiance` (optionnel) : le score de confiance par champ calculé par
+    validation/score.py (T22), pour calibrer le seuil de relecture (T33,
+    eval/calibration_seuil.py) en le comparant à l'exactitude réelle."""
 
     identifiant: str
     langue: str
@@ -85,6 +89,7 @@ class ResultatDocument:
     verite: dict
     prediction: dict
     texte_source: str | None = None
+    confiance: dict[str, float] | None = None
 
 
 def evaluer(resultats: list[ResultatDocument], champs: list[str] | None = None) -> pd.DataFrame:

@@ -30,6 +30,7 @@ from eval.analyse_erreurs import (
     rapport_erreurs_par_categorie,
     rapport_erreurs_par_categorie_et_langue,
 )
+from eval.calibration_seuil import balayer_seuils, meilleur_seuil
 from eval.evaluation import ecrire_rapport_csv, evaluer, imprimer_rapport_console
 from eval.evaluation_bout_en_bout import (
     DOSSIER_EVALUATION_PAR_DEFAUT,
@@ -67,6 +68,15 @@ def executer(n_documents: int, inclure_ocr: bool, dossier: Path = DOSSIER_EVALUA
     chemin_erreurs = dossier / "erreurs.csv"
     ecrire_rapport_erreurs_csv(erreurs, chemin_erreurs)
     print(f"\nDétail des erreurs (pour relecture et reclassement manuel) : {chemin_erreurs}")
+
+    print("\nCalibration du seuil de relecture (précision / rappel / F1) :")
+    df_seuils = balayer_seuils(resultats)
+    print(df_seuils.to_string(index=False))
+    seuil_recommande = meilleur_seuil(df_seuils)
+    if seuil_recommande is not None:
+        print(f"\nSeuil recommandé (F1 maximal) : {seuil_recommande}")
+    else:
+        print("\nPas assez de mesures pour recommander un seuil.")
 
 
 if __name__ == "__main__":

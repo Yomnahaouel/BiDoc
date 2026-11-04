@@ -270,6 +270,37 @@ chacun), `langue` (78,6 %) — tous les champs numériques/structurés (montants
 taux) sont à 100 %, grâce au contrôle arithmétique (T21) et à la validation stricte du
 schéma (T04).
 
+**[Ajout T33] Calibration du seuil de relecture, sur un second échantillon (12
+documents, 234 mesures, texte direct + OCR)** : exactitude globale 85,9 % (FR 99,0 %,
+mixte 80,8 %, AR 74,0 %), cohérent avec le premier échantillon (T32). Précision et
+rappel du drapeau `necessite_relecture` par rapport à l'exactitude réelle, pour
+plusieurs seuils candidats :
+
+| Seuil | Précision | Rappel | F1 |
+|---|---|---|---|
+| 0,70 – 0,85 | 0,80 | **0,12** | 0,21 |
+| 0,90 | 0,33 | 0,52 | **0,40** |
+
+**Constat important** : au seuil actuel de 0,80, le rappel n'est que de 12 % — la
+quasi-totalité des erreurs réelles ne sont *pas* signalées pour relecture. Le F1
+optimal sur cet échantillon est atteint à 0,90 (meilleur compromis précision/rappel),
+mais au prix d'une précision plus faible (plus de champs corrects signalés à tort).
+
+**Explication** : le barème de score (EF-07) pénalise l'échec d'une règle arithmétique
+et une confiance OCR faible, mais n'a aucun signal direct pour juger si un champ
+*textuel* (nom de fournisseur, de client) a été correctement extrait — ce sont
+justement les champs les plus sujets à erreur (cf. T32). Un champ textuel peut donc
+être faux tout en gardant un score de 1,0, d'où le faible rappel observé.
+
+**Recommandation** : relever le seuil par défaut à 0,90 une fois confirmé sur le jeu
+complet (150-200 documents, cf. `eval/executer_evaluation.py`) ; la valeur `0.80`
+(validation/score.py, `SEUIL_RELECTURE`) n'a pas été modifiée dans le code à partir de
+ce seul échantillon de 12 documents — trop petit pour une décision définitive, mais
+assez clair pour orienter la suite. Une piste d'amélioration plus structurelle, hors
+périmètre des six semaines : un second signal de confiance sur les champs textuels
+(ex. un second appel LLM de vérification croisée), que le score actuel ne peut pas
+fournir par construction.
+
 ## Suivi
 
 Le détail opérationnel (tâches, estimations, dépendances, planning par semaine) est

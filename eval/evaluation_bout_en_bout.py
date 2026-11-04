@@ -36,10 +36,12 @@ from eval.evaluation import ResultatDocument
 from eval.generateur_donnees import generer_jeu_de_donnees
 from eval.rendu_pdf import generer_document
 from extraction.cache import CacheLLM
-from extraction.client_llm import ClientLLM, ErreurQuotaLLM, obtenir_client
+from extraction.client_llm import ClientLLM, ErreurLLM, ErreurQuotaLLM, obtenir_client
 from extraction.extracteur import ErreurExtractionLLM, extraire_facture
 from extraction.schema import Facture
 from ingestion.lecteur import lire_document
+from validation.regles import executer_toutes_les_regles
+from validation.score import calculer_score_confiance
 
 DOSSIER_EVALUATION_PAR_DEFAUT = Path("data/generated/evaluation_reference")
 
@@ -72,6 +74,16 @@ def evaluer_document_bout_en_bout(
             if tentative == TENTATIVES_QUOTA_MAX:
                 return None
             time.sleep(PAUSE_QUOTA_SECONDES)
+        except ErreurLLM:
+            # Erreur d'appel autre que le quota (ex. HTTP 400 "réponse
+            # tronquée avant la fin du JSON" constaté en pratique, T33) :
+            # un document en échec ne doit pas interrompre toute
+            # l'évaluation d'un lot. Pas de nouvelle tentative : ce n'est
+            # pas une erreur transitoire comme le quota.
+            return None
+
+    resultats_regles = executer_toutes_les_regles(facture_extraite)
+    score = calculer_score_confiance(facture_extraite, resultats_regles, resultat_lecture.confiance_ocr)
 
     return ResultatDocument(
         identifiant=identifiant,
@@ -80,6 +92,7 @@ def evaluer_document_bout_en_bout(
         verite=verite.model_dump(mode="json"),
         prediction=facture_extraite.model_dump(mode="json"),
         texte_source=resultat_lecture.texte,
+        confiance=score.valeurs,
     )
 
 

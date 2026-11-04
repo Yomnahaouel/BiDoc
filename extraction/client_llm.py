@@ -24,6 +24,14 @@ TIMEOUT_SECONDES_PAR_DEFAUT = 30.0
 MODELE_GEMINI_PAR_DEFAUT = "gemini-2.0-flash"
 MODELE_GROQ_PAR_DEFAUT = "openai/gpt-oss-120b"
 
+# Certains modèles (ex. les modèles "raisonneurs" comme openai/gpt-oss-*)
+# consomment une partie du budget de tokens de sortie en raisonnement caché
+# avant de produire le JSON final : un budget par défaut trop bas tronque
+# la réponse avant la fin du document JSON (erreur HTTP 400
+# "json_validate_failed" constatée en pratique, T33). 4096 laisse de la
+# marge pour une facture avec plusieurs lignes de détail.
+MAX_TOKENS_SORTIE_PAR_DEFAUT = 4096
+
 
 class ErreurLLM(Exception):
     """Erreur générique d'appel au LLM."""
@@ -57,13 +65,14 @@ class ClientGemini(ClientLLM):
     cle_api: str
     modele: str = MODELE_GEMINI_PAR_DEFAUT
     timeout: float = TIMEOUT_SECONDES_PAR_DEFAUT
+    max_tokens: int = MAX_TOKENS_SORTIE_PAR_DEFAUT
     client_http: httpx.Client | None = None
 
     def generer(self, prompt: str) -> str:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.modele}:generateContent"
         payload = {
             "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"responseMimeType": "application/json"},
+            "generationConfig": {"responseMimeType": "application/json", "maxOutputTokens": self.max_tokens},
         }
         client = self.client_http or httpx.Client(timeout=self.timeout)
         try:
@@ -96,6 +105,7 @@ class ClientGroq(ClientLLM):
     cle_api: str
     modele: str = MODELE_GROQ_PAR_DEFAUT
     timeout: float = TIMEOUT_SECONDES_PAR_DEFAUT
+    max_tokens: int = MAX_TOKENS_SORTIE_PAR_DEFAUT
     client_http: httpx.Client | None = None
 
     def generer(self, prompt: str) -> str:
@@ -104,6 +114,7 @@ class ClientGroq(ClientLLM):
             "model": self.modele,
             "messages": [{"role": "user", "content": prompt}],
             "response_format": {"type": "json_object"},
+            "max_completion_tokens": self.max_tokens,
         }
         en_tete = {"Authorization": f"Bearer {self.cle_api}"}
         client = self.client_http or httpx.Client(timeout=self.timeout)

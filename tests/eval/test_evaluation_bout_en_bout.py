@@ -16,7 +16,7 @@ from eval.evaluation_bout_en_bout import (
 from eval.generateur_donnees import generer_facture
 from eval.rendu_pdf import generer_document
 from extraction.cache import CacheLLM
-from extraction.client_llm import ErreurQuotaLLM
+from extraction.client_llm import ErreurLLM, ErreurQuotaLLM
 from extraction.extracteur import ErreurExtractionLLM
 from extraction.schema import Langue
 
@@ -38,6 +38,14 @@ class ClientFidele:
 class ClientDefaillant:
     def generer(self, prompt: str) -> str:
         return "ceci n'est pas du JSON, et le restera après chaque relance"
+
+
+class ClientErreurHttp:
+    """Simule une erreur d'appel autre que le quota (ex. HTTP 400, réponse
+    tronquée avant la fin du JSON — constaté en pratique avec Groq, T33)."""
+
+    def generer(self, prompt: str) -> str:
+        raise ErreurLLM("Erreur HTTP 400 : réponse tronquée (simulée)")
 
 
 class ClientQuotaPuisSucces:
@@ -145,6 +153,20 @@ def test_evaluer_document_bout_en_bout_abandonne_si_quota_toujours_depasse(tmp_p
 
     resultat = evaluer_document_bout_en_bout(client, cache, chemin_pdf, facture, "doc_000")
     assert resultat is None
+
+
+def test_evaluer_document_bout_en_bout_erreur_http_nest_pas_relancee(tmp_path: Path):
+    """Régression (T33) : une ErreurLLM qui n'est pas un dépassement de
+    quota (ex. HTTP 400) doit faire échouer seulement ce document, pas
+    interrompre toute l'évaluation d'un lot."""
+    facture = generer_facture(Langue.FR, rng=__import__("random").Random(1))
+    chemin_pdf, _ = generer_document(facture, tmp_path, "doc_000")
+
+    client = ClientErreurHttp()
+    cache = CacheLLM(tmp_path / "cache")
+
+    resultat = evaluer_document_bout_en_bout(client, cache, chemin_pdf, facture, "doc_000")
+    assert resultat is None  # pas d'exception levée : échec traité comme une mesure manquante
 
 
 def test_erreur_extraction_llm_est_bien_la_bonne_exception():

@@ -90,7 +90,7 @@ dépendances (Tesseract, PostgreSQL, API Groq), pas seulement des simulations.
 
 ---
 
-## S5 — Interface et évaluation (5 j) — EF-12 à EF-14, objectif 2
+## S5 — Interface et évaluation (5 j) — EF-12 à EF-14, objectif 2 · ✅ terminée (254 tests, ruff propre)
 
 | ID | Tâche | Estim. | Dépend de | Critère de fin |
 |---|---|---|---|---|
@@ -99,7 +99,7 @@ dépendances (Tesseract, PostgreSQL, API Groq), pas seulement des simulations.
 | T30 ✅ | Streamlit : envoi de document, vue du résultat, champs sous le seuil surlignés, correction | 1,5 | T28, T29 | [ui/app.py](ui/app.py) — EF-13 (côté interface) ; 9 tests, vérifié visuellement (navigateur intégré, API réelle) |
 | T31 ✅ | Tableau de bord : volume traité, taux de réussite par champ, comparaison par langue | 0,5 | T30 | [api/statistiques.py](api/statistiques.py) — EF-14 ; 16 tests, vérifié visuellement avec 3 documents réels |
 | T32 🔴 ✅ | Évaluation complète + analyse d'erreurs : chaque erreur classée en OCR / LLM / normalisation / validation | 1,5 | T27 | [eval/analyse_erreurs.py](eval/analyse_erreurs.py) + [eval/executer_evaluation.py](eval/executer_evaluation.py) — **8 documents réels (Docker, vrai Groq) : exactitude 91,8 % (FR 99,0 %, AR 76,9 %) ; sur 15 erreurs, 9 « génération » (artefact connu), 5 « OCR », 1 seule « LLM »** — voir docs/CAHIER_DES_CHARGES.md |
-| T33 | Calibration du seuil : précision et rappel du drapeau de relecture, ajustement de la valeur 0,80 | 0,5 | T32 | Seuil final justifié |
+| T33 ✅ | Calibration du seuil : précision et rappel du drapeau de relecture, ajustement de la valeur 0,80 | 0,5 | T32 | [eval/calibration_seuil.py](eval/calibration_seuil.py) — **constat réel (12 documents, 234 mesures) : au seuil 0,80, rappel de seulement 12 % ; F1 optimal à 0,90 (rappel 52 %)** — voir docs/CAHIER_DES_CHARGES.md pour l'explication et la recommandation |
 
 ---
 
