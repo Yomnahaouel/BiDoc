@@ -42,16 +42,31 @@ Légende : 🔴 bloquant pour la suite · ⚪ optionnel
 
 ---
 
-## S3 — Extraction par le LLM (5 j) — EF-05, EF-06
+## S3 — Extraction par le LLM (5 j) — EF-05, EF-06 · ✅ terminée (164 tests, ruff propre)
 
 | ID | Tâche | Estim. | Dépend de | Critère de fin |
 |---|---|---|---|---|
-| T15 🔴 | Client LLM abstrait (Gemini / Groq interchangeables), clé dans `.env`, délai d'attente, gestion des quotas | 1 | T01 | Changement de fournisseur par variable d'environnement |
-| T16 | Cache des réponses (hash du texte + version du prompt) | 0,5 | T15 | Une 2ᵉ évaluation ne consomme aucun appel |
-| T17 🔴 | Prompt d'extraction avec exemples FR et AR, sortie en mode JSON | 1 | T04, T15 | EF-05 |
-| T18 🔴 | Boucle validation Pydantic → relance avec le message d'erreur, 2 relances au maximum | 0,5 | T17 | EF-06 ; test avec un LLM simulé qui renvoie du JSON invalide |
-| T19 | Normalisation : chiffres arabo-indiens (٠–٩), dates → AAAA-MM-JJ, virgule décimale, devise | 1 | T04 | Tests unitaires sur des cas FR et AR |
-| T20 | Évaluation de référence de bout en bout, résultats notés | 1 | T13, T18, T19, T08 | Tableau exactitude par champ, FR contre AR |
+| T15 🔴 ✅ | Client LLM abstrait (Gemini / Groq interchangeables), clé dans `.env`, délai d'attente, gestion des quotas | 1 | T01 | [extraction/client_llm.py](extraction/client_llm.py) — 10 tests, sans réseau (httpx.MockTransport) |
+| T16 ✅ | Cache des réponses (clé = empreinte du prompt complet, plutôt qu'un numéro de version géré à la main) | 0,5 | T15 | [extraction/cache.py](extraction/cache.py) — 8 tests |
+| T17 🔴 ✅ | Prompt d'extraction avec exemples FR et AR, sortie en mode JSON | 1 | T04, T15 | [extraction/prompt.py](extraction/prompt.py) — EF-05 ; 6 tests |
+| T18 🔴 ✅ | Boucle validation Pydantic → relance avec le message d'erreur, 2 relances au maximum | 0,5 | T17 | [extraction/extracteur.py](extraction/extracteur.py) — EF-06 ; 9 tests avec un LLM simulé |
+| T19 ✅ | Normalisation : chiffres arabo-indiens (٠–٩), dates → AAAA-MM-JJ (ISO et JJ/MM/AAAA tunisien), virgule décimale | 1 | T04 | [extraction/normalisation.py](extraction/normalisation.py) — 21 tests |
+| T20 ✅ | Évaluation de référence de bout en bout, résultats notés | 1 | T13, T18, T19, T08 | [eval/evaluation_bout_en_bout.py](eval/evaluation_bout_en_bout.py) ; **premier résultat réel (6 documents, lecture directe, modèle Groq `openai/gpt-oss-120b`) : exactitude FR 100 %, AR 80,8 %** |
+
+**Clé API fournie par l'utilisateur** (Groq), stockée dans `.env` (non commité). Le nom de
+modèle par défaut initialement prévu (`llama-3.3-70b-versatile`) n'existait plus sur ce
+compte ; remplacé par `openai/gpt-oss-120b`, disponible et fonctionnel — **à revérifier
+par l'étudiant**, les offres gratuites évoluent. Quota observé : 8000 tokens/minute, ce
+qui a motivé une pause/nouvelle tentative automatique sur erreur de quota (T20) et un
+compactage du JSON des exemples dans le prompt (T17) pour réduire la consommation.
+
+**Limitation découverte durant T20, à retenir pour le rapport de stage (S5)** : le
+générateur de PDF (T06) ne produit pas une couche texte « logique » correcte pour
+l'arabe (glyphes sous forme présentative, cf. docs/CAHIER_DES_CHARGES.md, section
+« Limitation connue du générateur de données »), ce qui dégrade artificiellement les
+résultats `texte_direct` en arabe. Le chemin OCR n'est pas affecté. À distinguer
+clairement, dans l'analyse d'erreurs finale, de la difficulté réelle d'extraction
+sémantique en arabe par le LLM.
 
 ---
 

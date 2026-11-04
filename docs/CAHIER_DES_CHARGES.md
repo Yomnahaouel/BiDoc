@@ -225,6 +225,31 @@ source mal reconnu), LLM (texte source correct, extraction erronée), normalisat
 incorrecte ou trop stricte). Cette classification sert à expliquer l'écart FR/AR, pas
 seulement à le mesurer.
 
+### [Ajout] Limitation connue du générateur de données (catégorie « génération »)
+
+Une cinquième catégorie d'erreur, propre au jeu de données synthétique, doit être
+distinguée des quatre précédentes lors de l'analyse : les PDF générés par
+`eval/rendu_pdf.py` dessinent le texte arabe sous forme reshapée/bidi (glyphes
+présentatifs), nécessaire à un rendu visuel correct avec ReportLab, qui ne fournit
+pas de moteur de mise en forme complexe (text shaping) pour l'arabe. Un vrai PDF
+« texte_direct » (produit par un traitement de texte) embarque normalement une table
+ToUnicode qui fait correspondre ces glyphes à leur caractère logique d'origine ; notre
+générateur ne la reconstruit pas. En conséquence, `extraire_texte_direct()` (EF-02) sur
+un PDF arabe synthétique renvoie les glyphes présentatifs tels quels, pas le texte
+logique — une entrée dégradée pour le LLM, indépendante de sa capacité réelle
+d'extraction sémantique en arabe.
+
+Constaté expérimentalement (T20, évaluation de référence sur 6 documents, lecture
+directe uniquement) : exactitude globale FR 100 %, AR 80,8 %, avec les champs
+`client_nom`, `langue` et `fournisseur_nom` les plus touchés — précisément les champs
+textuels arabes les plus longs, donc les plus affectés par la déformation des glyphes.
+Le chemin OCR (T11-T14), qui ne dépend pas de la couche texte du PDF mais du rendu
+visuel rastérisé, n'est pas affecté par cette limitation.
+
+À mentionner explicitement dans le rapport de stage (S5) : l'écart FR/AR mesuré côté
+`texte_direct` sur le jeu synthétique majore donc artificiellement la difficulté
+d'extraction sémantique arabe par rapport à un vrai document texte arabe bien formé.
+
 ## Suivi
 
 Le détail opérationnel (tâches, estimations, dépendances, planning par semaine) est

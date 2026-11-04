@@ -21,6 +21,7 @@ env/
 # Données générées et base locale
 data/generated/
 data/raw/
+data/cache/
 *.db
 
 # IDE / OS

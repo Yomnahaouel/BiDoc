@@ -22,7 +22,7 @@ import httpx
 TIMEOUT_SECONDES_PAR_DEFAUT = 30.0
 
 MODELE_GEMINI_PAR_DEFAUT = "gemini-2.0-flash"
-MODELE_GROQ_PAR_DEFAUT = "llama-3.3-70b-versatile"
+MODELE_GROQ_PAR_DEFAUT = "openai/gpt-oss-120b"
 
 
 class ErreurLLM(Exception):

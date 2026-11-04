@@ -89,7 +89,10 @@ def _description_champs() -> str:
 
 
 def _bloc_exemple(texte: str, resultat_json: dict) -> str:
-    return f"Texte source :\n{texte}\n\nJSON attendu :\n{json.dumps(resultat_json, ensure_ascii=False, indent=2)}"
+    # JSON compact (sans indentation) : réduit la consommation de tokens,
+    # un paramètre contraignant sur les offres gratuites (cf. EF-18,
+    # x-ratelimit-limit-tokens observé à 8000/min sur le modèle Groq retenu).
+    return f"Texte source :\n{texte}\n\nJSON attendu :\n{json.dumps(resultat_json, ensure_ascii=False)}"
 
 
 def construire_prompt(texte_document: str) -> str:
