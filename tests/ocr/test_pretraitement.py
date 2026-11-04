@@ -10,7 +10,13 @@ from eval.generateur_donnees import generer_facture
 from eval.rendu_pdf import generer_document
 from extraction.schema import Langue
 from ingestion.detection import rasteriser_pdf
-from ocr.pretraitement import binariser, corriger_contraste, detecter_angle_inclinaison, pretraiter, redresser
+from ocr.pretraitement import (
+    binariser,
+    corriger_contraste,
+    detecter_angle_inclinaison,
+    pretraiter,
+    redresser,
+)
 
 
 @pytest.fixture
