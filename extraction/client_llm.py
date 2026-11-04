@@ -144,12 +144,16 @@ def obtenir_client(fournisseur: str | None = None) -> ClientLLM:
         cle = os.environ.get("GEMINI_API_KEY")
         if not cle:
             raise ErreurConfigurationLLM("GEMINI_API_KEY manquante dans l'environnement (.env).")
-        return ClientGemini(cle_api=cle, modele=os.environ.get("GEMINI_MODEL", MODELE_GEMINI_PAR_DEFAUT), timeout=timeout)
+        # `or` plutôt que `.get(clé, défaut)` : une variable d'environnement
+        # définie mais vide (cas de docker-compose.yml, ${GEMINI_MODEL:-}
+        # quand elle est absente du .env hôte) doit aussi retomber sur le
+        # modèle par défaut, pas être prise comme un nom de modèle valide.
+        return ClientGemini(cle_api=cle, modele=os.environ.get("GEMINI_MODEL") or MODELE_GEMINI_PAR_DEFAUT, timeout=timeout)
 
     if fournisseur == "groq":
         cle = os.environ.get("GROQ_API_KEY")
         if not cle:
             raise ErreurConfigurationLLM("GROQ_API_KEY manquante dans l'environnement (.env).")
-        return ClientGroq(cle_api=cle, modele=os.environ.get("GROQ_MODEL", MODELE_GROQ_PAR_DEFAUT), timeout=timeout)
+        return ClientGroq(cle_api=cle, modele=os.environ.get("GROQ_MODEL") or MODELE_GROQ_PAR_DEFAUT, timeout=timeout)
 
     raise ErreurConfigurationLLM(f"Fournisseur LLM inconnu : {fournisseur!r} (attendu : gemini ou groq).")

@@ -18,10 +18,9 @@ env/
 # Secrets et config locale
 .env
 
-# Données générées et base locale
-data/generated/
-data/raw/
-data/cache/
+# Données générées et base locale (tout data/ : générées, cache, uploads,
+# base SQLite — rien de ce dossier n'est destiné à être versionné)
+data/
 *.db
 
 # IDE / OS

@@ -99,6 +99,18 @@ def test_obtenir_client_gemini_avec_cle(monkeypatch):
     assert client.cle_api == "cle-test"
 
 
+def test_obtenir_client_modele_vide_retombe_sur_le_defaut(monkeypatch):
+    """Variable d'environnement définie mais vide (docker-compose.yml,
+    ${GEMINI_MODEL:-} quand absente du .env hôte) : doit retomber sur le
+    modèle par défaut, pas être prise comme un nom de modèle valide."""
+    from extraction.client_llm import MODELE_GEMINI_PAR_DEFAUT
+
+    monkeypatch.setenv("GEMINI_API_KEY", "cle-test")
+    monkeypatch.setenv("GEMINI_MODEL", "")
+    client = obtenir_client("gemini")
+    assert client.modele == MODELE_GEMINI_PAR_DEFAUT
+
+
 def test_obtenir_client_groq_avec_cle(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "cle-test")
     client = obtenir_client("groq")
