@@ -14,6 +14,7 @@ import re
 from datetime import date
 from decimal import Decimal
 from enum import Enum
+from typing import ClassVar
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -108,26 +109,36 @@ class Facture(BaseModel):
     model_config = {"extra": "forbid"}
 
     # --- Identification du document ---
-    type_document: TypeDocument
-    langue: Langue
+    type_document: TypeDocument = Field(description="Nature du document : facture, devis ou reçu.")
+    langue: Langue = Field(description="Langue dominante du document : fr, ar ou mixte.")
 
     # --- Fournisseur ---
-    fournisseur_nom: str = Field(min_length=2, max_length=120)
-    fournisseur_matricule_fiscal: str | None = Field(default=None)
+    fournisseur_nom: str = Field(
+        min_length=2, max_length=120, description="Raison sociale ou nom du fournisseur émetteur."
+    )
+    fournisseur_matricule_fiscal: str | None = Field(
+        default=None,
+        description="Matricule fiscal tunisien du fournisseur, format 1234567/A/M/000 (absent si non lisible).",
+    )
 
     # --- Facture ---
-    numero_facture: str = Field(min_length=1)
-    date_emission: date
-    client_nom: str | None = Field(default=None)
-    lignes: list[LigneFacture] = Field(default_factory=list)
+    numero_facture: str = Field(min_length=1, description="Numéro ou référence du document.")
+    date_emission: date = Field(description="Date d'émission, au format AAAA-MM-JJ.")
+    client_nom: str | None = Field(default=None, description="Nom du client destinataire, si indiqué.")
+    lignes: list[LigneFacture] = Field(
+        default_factory=list,
+        description="Lignes de détail (désignation, quantité, prix unitaire, montant), si présentes.",
+    )
 
     # --- Montants ---
-    sous_total_ht: Decimal = Field(ge=0)
-    taux_tva: Decimal
-    montant_tva: Decimal = Field(ge=0)
-    timbre_fiscal: Decimal | None = Field(default=None)
-    total_ttc: Decimal = Field(ge=0)
-    devise: Devise
+    sous_total_ht: Decimal = Field(ge=0, description="Montant hors taxes, avant TVA.")
+    taux_tva: Decimal = Field(description="Taux de TVA appliqué, en pourcentage (0, 7, 13 ou 19).")
+    montant_tva: Decimal = Field(ge=0, description="Montant de la TVA.")
+    timbre_fiscal: Decimal | None = Field(
+        default=None, description="Timbre fiscal tunisien, généralement 1.000 TND (absent si non applicable)."
+    )
+    total_ttc: Decimal = Field(ge=0, description="Montant total toutes taxes comprises.")
+    devise: Devise = Field(description="Devise des montants : TND, EUR ou USD.")
 
     # --- Champs calculés par le système (non fournis par le LLM) ---
     confiance: ScoreConfiance = Field(default_factory=ScoreConfiance)
@@ -135,6 +146,11 @@ class Facture(BaseModel):
     regles_echouees: list[str] = Field(default_factory=list)
     duree_traitement_ms: int | None = Field(default=None, ge=0)
     methode_lecture: MethodeLecture | None = Field(default=None)
+
+    # --- Champs calculés par le système, non attendus du LLM (T17, T18) ---
+    CHAMPS_CALCULES: ClassVar[frozenset[str]] = frozenset(
+        {"confiance", "necessite_relecture", "regles_echouees", "duree_traitement_ms", "methode_lecture"}
+    )
 
     # --- Validateurs par champ (format uniquement ; pas de règles croisées) ---
 
@@ -188,3 +204,13 @@ class Facture(BaseModel):
     def tolerance(self) -> Decimal:
         """Tolérance arithmétique applicable, selon la devise de la facture."""
         return TOLERANCE_PAR_DEVISE[self.devise]
+
+
+# Champs que le LLM doit produire (tous les champs du schéma, moins les
+# champs calculés par le système). Dérivé dynamiquement de `Facture` plutôt
+# que recopié à la main, pour qu'un ajout de champ au schéma (T04) se
+# répercute automatiquement dans le prompt d'extraction (T17) et la boucle
+# de validation (T18), sans modification à faire à deux endroits.
+CHAMPS_EXTRACTION_LLM: tuple[str, ...] = tuple(
+    nom for nom in Facture.model_fields if nom not in Facture.CHAMPS_CALCULES
+)
