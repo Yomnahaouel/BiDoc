@@ -24,7 +24,7 @@ from extraction.cache import CacheLLM
 from extraction.client_llm import ClientLLM, obtenir_client
 from ingestion.detection import FormatNonSupporte, detecter_type_fichier
 from storage.database import creer_fabrique_session, creer_moteur, initialiser_base
-from storage.modeles import Document
+from storage.modeles import Document, StatutDocument
 
 load_dotenv()
 
@@ -103,6 +103,28 @@ class DocumentReponse(BaseModel):
     champs: list[ChampReponse]
 
 
+class DocumentResumeReponse(BaseModel):
+    """Version allégée (sans le détail des champs) pour l'historique (EF-12) :
+    évite de charger tous les champs de tous les documents pour une simple
+    liste, potentiellement longue."""
+
+    id: str
+    nom_fichier: str
+    statut: str
+    langue: str | None
+    methode_lecture: str | None
+    necessite_relecture: bool
+    duree_traitement_ms: int | None
+    cree_le: str
+
+
+class HistoriqueReponse(BaseModel):
+    total: int
+    page: int
+    taille_page: int
+    documents: list[DocumentResumeReponse]
+
+
 def _champ_vers_reponse(champ) -> ChampReponse:
     return ChampReponse(
         nom=champ.nom,
@@ -124,6 +146,19 @@ def _document_vers_reponse(document: Document) -> DocumentReponse:
         duree_traitement_ms=document.duree_traitement_ms,
         message_erreur=document.message_erreur,
         champs=[_champ_vers_reponse(c) for c in document.champs],
+    )
+
+
+def _document_vers_resume(document: Document) -> DocumentResumeReponse:
+    return DocumentResumeReponse(
+        id=document.identifiant_public,
+        nom_fichier=document.nom_fichier,
+        statut=document.statut.value,
+        langue=document.langue,
+        methode_lecture=document.methode_lecture,
+        necessite_relecture=document.necessite_relecture,
+        duree_traitement_ms=document.duree_traitement_ms,
+        cree_le=document.cree_le.isoformat(),
     )
 
 
@@ -173,6 +208,45 @@ async def envoyer_document(
     taches_de_fond.add_task(_traiter_en_arriere_plan, fabrique, document.identifiant_public, chemin, client, cache)
 
     return DocumentEnvoyeReponse(id=document.identifiant_public, statut=document.statut.value)
+
+
+@app.get("/documents", response_model=HistoriqueReponse)
+def lister_documents(
+    page: int = 1,
+    taille_page: int = 20,
+    statut: str | None = None,
+    langue: str | None = None,
+    necessite_relecture: bool | None = None,
+    session: Session = Depends(dependance_session),
+) -> HistoriqueReponse:
+    """EF-12 : historique des traitements, paginé et filtrable par statut,
+    langue et drapeau de relecture. Trié du plus récent au plus ancien."""
+    if page < 1 or taille_page < 1:
+        raise HTTPException(status_code=422, detail="page et taille_page doivent être ≥ 1")
+
+    requete = session.query(Document)
+    if statut is not None:
+        try:
+            requete = requete.filter(Document.statut == StatutDocument(statut))
+        except ValueError as exc:
+            valeurs = ", ".join(s.value for s in StatutDocument)
+            raise HTTPException(status_code=422, detail=f"statut invalide ({valeurs} attendus)") from exc
+    if langue is not None:
+        requete = requete.filter(Document.langue == langue)
+    if necessite_relecture is not None:
+        requete = requete.filter(Document.necessite_relecture == necessite_relecture)
+
+    total = requete.count()
+    documents = (
+        requete.order_by(Document.cree_le.desc()).offset((page - 1) * taille_page).limit(taille_page).all()
+    )
+
+    return HistoriqueReponse(
+        total=total,
+        page=page,
+        taille_page=taille_page,
+        documents=[_document_vers_resume(d) for d in documents],
+    )
 
 
 @app.get("/documents/{identifiant}", response_model=DocumentReponse)
