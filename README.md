@@ -43,6 +43,20 @@ pytest
 docker compose up --build
 ```
 
+L'API est alors disponible sur `http://localhost:8000` (documentation Swagger sur
+`/docs`).
+
+## Interface de relecture (Streamlit)
+
+L'API doit tourner au préalable (localement ou via Docker). Dans un second terminal :
+
+```bash
+streamlit run ui/app.py
+```
+
+L'interface se connecte à l'API via `API_BASE_URL` (`.env`, par défaut
+`http://localhost:8000`).
+
 ## État du projet
 
 En cours — voir [TACHES.md](TACHES.md) pour l'avancement par semaine (S1 à S6).
