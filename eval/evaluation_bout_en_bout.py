@@ -79,6 +79,7 @@ def evaluer_document_bout_en_bout(
         methode_lecture=resultat_lecture.methode_lecture.value,
         verite=verite.model_dump(mode="json"),
         prediction=facture_extraite.model_dump(mode="json"),
+        texte_source=resultat_lecture.texte,
     )
 
 

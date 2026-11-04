@@ -72,13 +72,19 @@ def comparer_document(verite: dict, prediction: dict, champs: list[str] | None =
 @dataclass
 class ResultatDocument:
     """Un document évalué : son identifiant, ses métadonnées d'évaluation
-    (langue, méthode de lecture) et ses deux versions (vérité, prédiction)."""
+    (langue, méthode de lecture) et ses deux versions (vérité, prédiction).
+
+    `texte_source` (optionnel) : le texte lu par le pipeline (T13), avant
+    extraction LLM — non nécessaire au calcul de l'exactitude (T08), mais
+    utilisé par l'analyse d'erreurs (T32, eval/analyse_erreurs.py) pour
+    distinguer une erreur d'OCR d'une erreur d'extraction sémantique."""
 
     identifiant: str
     langue: str
     methode_lecture: str
     verite: dict
     prediction: dict
+    texte_source: str | None = None
 
 
 def evaluer(resultats: list[ResultatDocument], champs: list[str] | None = None) -> pd.DataFrame:

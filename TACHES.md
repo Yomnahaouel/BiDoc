@@ -94,11 +94,11 @@ dépendances (Tesseract, PostgreSQL, API Groq), pas seulement des simulations.
 
 | ID | Tâche | Estim. | Dépend de | Critère de fin |
 |---|---|---|---|---|
-| T28 | `GET /documents` : historique paginé et filtrable | 0,5 | T25 | EF-12 |
-| T29 | `PATCH /documents/{id}/champs/{nom}` : correction manuelle, valeurs originale et corrigée conservées | 0,5 | T25 | EF-13 (côté API) |
-| T30 | Streamlit : envoi de document, vue du résultat, champs sous le seuil surlignés, correction | 1,5 | T28, T29 | EF-13 (côté interface) |
-| T31 | Tableau de bord : volume traité, taux de réussite par champ, comparaison par langue | 0,5 | T30 | EF-14 |
-| T32 🔴 | Évaluation complète + analyse d'erreurs : chaque erreur classée en OCR / LLM / normalisation / validation | 1,5 | T27 | Chiffres de l'écart FR/AR avec ses causes |
+| T28 ✅ | `GET /documents` : historique paginé et filtrable | 0,5 | T25 | [api/main.py](api/main.py) — EF-12 ; 8 tests |
+| T29 ✅ | `PATCH /documents/{id}/champs/{nom}` : correction manuelle, valeurs originale et corrigée conservées | 0,5 | T25 | [api/main.py](api/main.py) — EF-13 (côté API) ; 5 tests |
+| T30 ✅ | Streamlit : envoi de document, vue du résultat, champs sous le seuil surlignés, correction | 1,5 | T28, T29 | [ui/app.py](ui/app.py) — EF-13 (côté interface) ; 9 tests, vérifié visuellement (navigateur intégré, API réelle) |
+| T31 ✅ | Tableau de bord : volume traité, taux de réussite par champ, comparaison par langue | 0,5 | T30 | [api/statistiques.py](api/statistiques.py) — EF-14 ; 16 tests, vérifié visuellement avec 3 documents réels |
+| T32 🔴 ✅ | Évaluation complète + analyse d'erreurs : chaque erreur classée en OCR / LLM / normalisation / validation | 1,5 | T27 | [eval/analyse_erreurs.py](eval/analyse_erreurs.py) + [eval/executer_evaluation.py](eval/executer_evaluation.py) — **8 documents réels (Docker, vrai Groq) : exactitude 91,8 % (FR 99,0 %, AR 76,9 %) ; sur 15 erreurs, 9 « génération » (artefact connu), 5 « OCR », 1 seule « LLM »** — voir docs/CAHIER_DES_CHARGES.md |
 | T33 | Calibration du seuil : précision et rappel du drapeau de relecture, ajustement de la valeur 0,80 | 0,5 | T32 | Seuil final justifié |
 
 ---

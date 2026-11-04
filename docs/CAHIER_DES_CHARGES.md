@@ -250,6 +250,26 @@ visuel rastérisé, n'est pas affecté par cette limitation.
 `texte_direct` sur le jeu synthétique majore donc artificiellement la difficulté
 d'extraction sémantique arabe par rapport à un vrai document texte arabe bien formé.
 
+**[Ajout T32] Confirmation sur une évaluation complète (texte direct + OCR), avec
+classification automatique des erreurs** (eval/analyse_erreurs.py) : 8 documents, 14
+mesures obtenues sur 16 tentatives, exactitude globale 91,8 % (FR 99,0 %, mixte 92,3 %,
+AR 76,9 %). Sur les 15 erreurs détectées, la classification automatique répartit : **9
+« génération »** (l'artefact ci-dessus, uniquement sur des champs textuels arabes en
+lecture directe), **5 « OCR »** (valeur absente du texte reconnu — une vraie difficulté
+de reconnaissance, cohérente avec le CER mesuré en S2, T14), et **1 seule « LLM »**
+(une erreur d'extraction au sens strict, le texte source contenait la bonne valeur).
+
+Conclusion pour le rapport : une fois les artefacts de génération et les erreurs
+d'OCR mis de côté, le LLM extrait correctement la quasi-totalité des champs, y compris
+en arabe. L'essentiel de l'écart FR/AR mesuré ne vient donc pas d'une difficulté
+d'extraction sémantique du LLM, mais de deux facteurs en amont : la qualité de l'OCR
+sur l'arabe, et une limitation du générateur de données synthétiques (pas du pipeline
+réel). Champs les plus touchés, tous champs textuels confondus :
+`fournisseur_nom` (64,3 %), `client_nom` et `fournisseur_matricule_fiscal` (78,6 %
+chacun), `langue` (78,6 %) — tous les champs numériques/structurés (montants, dates,
+taux) sont à 100 %, grâce au contrôle arithmétique (T21) et à la validation stricte du
+schéma (T04).
+
 ## Suivi
 
 Le détail opérationnel (tâches, estimations, dépendances, planning par semaine) est
