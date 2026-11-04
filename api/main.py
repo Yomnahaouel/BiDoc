@@ -118,6 +118,10 @@ class DocumentResumeReponse(BaseModel):
     cree_le: str
 
 
+class CorrectionChampRequete(BaseModel):
+    valeur: Any
+
+
 class HistoriqueReponse(BaseModel):
     total: int
     page: int
@@ -258,3 +262,28 @@ def consulter_document(
     if document is None:
         raise HTTPException(status_code=404, detail="document introuvable")
     return _document_vers_reponse(document)
+
+
+@app.patch("/documents/{identifiant}/champs/{nom_champ}", response_model=ChampReponse)
+def corriger_champ(
+    identifiant: str,
+    nom_champ: str,
+    requete: CorrectionChampRequete,
+    session: Session = Depends(dependance_session),
+) -> ChampReponse:
+    """EF-13 (volet API) : correction manuelle d'un champ. La valeur
+    d'origine (`valeur`, issue du LLM) n'est jamais écrasée : la correction
+    est stockée à part (`valeur_corrigee`), pour l'historique et l'analyse
+    d'erreurs (S5, T32)."""
+    document = session.query(Document).filter_by(identifiant_public=identifiant).first()
+    if document is None:
+        raise HTTPException(status_code=404, detail="document introuvable")
+
+    champ = next((c for c in document.champs if c.nom == nom_champ), None)
+    if champ is None:
+        raise HTTPException(status_code=404, detail=f"champ '{nom_champ}' introuvable pour ce document")
+
+    champ.valeur_corrigee = json.dumps(requete.valeur, ensure_ascii=False)
+    session.commit()
+    session.refresh(champ)
+    return _champ_vers_reponse(champ)
