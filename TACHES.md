@@ -1,0 +1,106 @@
+# Backlog — Extraction d'informations sur factures bilingues FR/AR
+
+Durée : 6 semaines = 30 jours ouvrés. Estimations en jours (j).
+Chaque tâche référence les exigences (EF-xx) du cahier des charges.
+**Définition de « terminé »** : code commité, testé (pytest), et documenté dans le README si cela change l'usage.
+
+Légende : 🔴 bloquant pour la suite · ⚪ optionnel
+
+---
+
+## S1 — Fondations et jeu de données (5 j)
+
+| ID | Tâche | Estim. | Dépend de | Critère de fin |
+|---|---|---|---|---|
+| T01 🔴 | Initialiser le dépôt : Git, arborescence (`ingestion/ ocr/ extraction/ validation/ storage/ api/ ui/ eval/ data/ tests/`), `pyproject.toml`, config pytest + ruff, `.env.example` | 0,5 | — | `pytest` passe sur un test vide |
+| T02 | Squelette Docker : Dockerfile avec `tesseract-ocr`, `tesseract-ocr-fra`, `tesseract-ocr-ara` ; `docker-compose.yml` api + postgres | 0,5 | T01 | `docker compose up` démarre, `tesseract --list-langs` affiche fra et ara |
+| T03 | Corriger le cahier des charges : champ `timbre_fiscal`, hypothèse « un seul taux de TVA », barème des pénalités, protocole d'évaluation, tolérance par devise | 0,5 | — | Nouvelle version du CDC |
+| T04 🔴 | Schéma Pydantic : `Facture`, `LigneFacture`, énumérations, validateurs de format (pas encore de règles croisées) | 0,5 | T03 | Tests : un JSON valide passe, un JSON invalide lève une erreur |
+| T05 | Générateur de données métier aléatoires : fournisseurs, matricules fiscaux, lignes, TVA, timbre, en FR et AR | 0,5 | T04 | Produit des objets `Facture` valides |
+| T06 🔴 | Rendu PDF avec ReportLab : 3 gabarits × 3 langues (FR, AR, mixte), arabe via arabic-reshaper + python-bidi, police Amiri ou Noto Naskh | 1,5 | T05 | Arabe lisible et dans le bon sens ; vérité terrain JSON à côté de chaque PDF |
+| T07 | Dégradation « scan » : rastérisation (pypdfium2), rotation, bruit, flou, compression JPEG | 0,5 | T06 | Pour chaque facture : une version PDF texte et une version image |
+| T08 🔴 | Script d'évaluation : comparer prédiction et vérité, exactitude par champ, ventilée par langue et par méthode de lecture | 1 | T04 | Rapport CSV + tableau console |
+
+**Fin S1 :** environ 150 à 200 documents annotés (objectif 4) et un outil de mesure.
+
+---
+
+## S2 — Lecture des documents (5 j) — EF-01 à EF-04
+
+| ID | Tâche | Estim. | Dépend de | Critère de fin |
+|---|---|---|---|---|
+| T09 🔴 | Ingestion : détection du type (octets magiques), refus des formats non pris en charge, détection de la couche texte avec pypdf (seuil de caractères par page), pages → images avec pypdfium2 | 1 | T01 | EF-01, EF-02, EF-03 couverts par des tests |
+| T10 | Prétraitement OpenCV : redressement, binarisation, contraste | 1 | T09 | Gain de CER mesuré avant/après sur les scans |
+| T11 🔴 | Wrapper Tesseract : paramètre de langue, mode de segmentation, confiance moyenne par page | 1 | T02 | Retourne le texte et la confiance |
+| T12 | Détection de langue : passe `fra+ara`, ratio de caractères arabes → fr / ar / mixte, puis choix du modèle OCR | 0,5 | T11 | EF-04 ; exactitude ≥ 95 % sur le jeu |
+| T13 🔴 | Orchestrateur `read_document()` → texte, `methode_lecture`, confiance OCR, langue | 1 | T09–T12 | Tests sur un document de chaque type |
+| T14 | Mesure du CER (taux d'erreur de caractères) par langue et par méthode | 0,5 | T13, T08 | Premiers chiffres de l'écart FR/AR, côté OCR |
+
+---
+
+## S3 — Extraction par le LLM (5 j) — EF-05, EF-06
+
+| ID | Tâche | Estim. | Dépend de | Critère de fin |
+|---|---|---|---|---|
+| T15 🔴 | Client LLM abstrait (Gemini / Groq interchangeables), clé dans `.env`, délai d'attente, gestion des quotas | 1 | T01 | Changement de fournisseur par variable d'environnement |
+| T16 | Cache des réponses (hash du texte + version du prompt) | 0,5 | T15 | Une 2ᵉ évaluation ne consomme aucun appel |
+| T17 🔴 | Prompt d'extraction avec exemples FR et AR, sortie en mode JSON | 1 | T04, T15 | EF-05 |
+| T18 🔴 | Boucle validation Pydantic → relance avec le message d'erreur, 2 relances au maximum | 0,5 | T17 | EF-06 ; test avec un LLM simulé qui renvoie du JSON invalide |
+| T19 | Normalisation : chiffres arabo-indiens (٠–٩), dates → AAAA-MM-JJ, virgule décimale, devise | 1 | T04 | Tests unitaires sur des cas FR et AR |
+| T20 | Évaluation de référence de bout en bout, résultats notés | 1 | T13, T18, T19, T08 | Tableau exactitude par champ, FR contre AR |
+
+---
+
+## S4 — Validation, stockage, API (5 j) — EF-07 à EF-11 · **jalon MVP**
+
+| ID | Tâche | Estim. | Dépend de | Critère de fin |
+|---|---|---|---|---|
+| T21 🔴 | Règles métier : regex du matricule fiscal, TVA ∈ {0, 7, 13, 19}, HT = Σ lignes, TVA = HT × taux, TTC = HT + TVA + timbre, date entre 2015 et l'année en cours | 1 | T04 | EF-07 ; un test par règle |
+| T22 🔴 | Score de confiance par champ, `regles_echouees`, `necessite_relecture` (seuil 0,80) | 0,5 | T21, T13 | EF-07, EF-08 |
+| T23 🔴 | Modèles SQLAlchemy (documents, champs, journal), SQLite en dev, PostgreSQL dans Docker | 1 | T01 | EF-09 |
+| T24 🔴 | Service pipeline de bout en bout : lecture → extraction → validation → enregistrement, avec `duree_traitement_ms` | 0,5 | T13, T18, T22, T23 | Un appel de fonction traite un fichier |
+| T25 🔴 | FastAPI : `POST /documents` (BackgroundTasks, retourne un id), `GET /documents/{id}` (statut + résultat), gestion des erreurs | 1 | T24 | EF-10, EF-11 ; Swagger à jour |
+| T26 | Compose complet api + postgres, test de fumée | 0,5 | T25, T02 | `docker compose up` puis envoi d'un fichier → résultat |
+| T27 | Test de bout en bout du MVP | 0,5 | T26 | **Jalon MVP validé** |
+
+---
+
+## S5 — Interface et évaluation (5 j) — EF-12 à EF-14, objectif 2
+
+| ID | Tâche | Estim. | Dépend de | Critère de fin |
+|---|---|---|---|---|
+| T28 | `GET /documents` : historique paginé et filtrable | 0,5 | T25 | EF-12 |
+| T29 | `PATCH /documents/{id}/champs/{nom}` : correction manuelle, valeurs originale et corrigée conservées | 0,5 | T25 | EF-13 (côté API) |
+| T30 | Streamlit : envoi de document, vue du résultat, champs sous le seuil surlignés, correction | 1,5 | T28, T29 | EF-13 (côté interface) |
+| T31 | Tableau de bord : volume traité, taux de réussite par champ, comparaison par langue | 0,5 | T30 | EF-14 |
+| T32 🔴 | Évaluation complète + analyse d'erreurs : chaque erreur classée en OCR / LLM / normalisation / validation | 1,5 | T27 | Chiffres de l'écart FR/AR avec ses causes |
+| T33 | Calibration du seuil : précision et rappel du drapeau de relecture, ajustement de la valeur 0,80 | 0,5 | T32 | Seuil final justifié |
+
+---
+
+## S6 — Finalisation (5 j)
+
+| ID | Tâche | Estim. | Dépend de | Critère de fin |
+|---|---|---|---|---|
+| T34 ⚪ | Export CSV / Excel | 0,5 | T28 | EF-15 |
+| T35 ⚪ | Traitement par lot | 0,5 | T25 | EF-16 |
+| T36 | Couverture de tests, nettoyage du code, README (installation, usage, architecture) | 1 | — | Un tiers lance le projet depuis le README seul |
+| T37 | Rapport de stage | 2 | T32, T33 | Exigences tracées vers les tests et les résultats |
+| T38 | Diapositives et démonstration de soutenance | 1 | T37 | Démo répétée de bout en bout |
+
+Marge : T34 et T35 sont les premières tâches à sacrifier en cas de retard.
+
+---
+
+## Chemin critique
+
+T01 → T04 → T06 → T08 → T09/T11 → T13 → T17 → T18 → T21 → T22 → T24 → T25 → T27 (MVP) → T32 → T37
+
+## Risques et parades
+
+| Risque | Parade |
+|---|---|
+| Rendu arabe incorrect dans ReportLab (T06) | Tester la police et le reshaping dès le jour 1 de S1 |
+| Quotas gratuits Gemini/Groq épuisés | Cache (T16), relances limitées, deux fournisseurs possibles (T15) |
+| OCR arabe très faible | Prétraitement (T10) ; c'est aussi un résultat à analyser, pas un échec |
+| S4 en retard | Garder SQLite et un seul endpoint si nécessaire ; l'interface (S5) peut appeler le pipeline directement |

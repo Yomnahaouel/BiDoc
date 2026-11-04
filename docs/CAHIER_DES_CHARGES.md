@@ -1,0 +1,231 @@
+# Cahier des charges — Extraction d'informations sur documents bilingues FR/AR
+
+> Version de travail du projet, dérivée du document d'origine (`Cahier des charges —
+> Extraction d'informations sur documents bilingues FR AR.pdf`, 4 nov. 2026, @yamoon).
+> Les sections marquées **[Ajout]** ou **[Modifié]** corrigent les points identifiés lors
+> de l'analyse initiale. Le reste reprend le document d'origine sans changement de fond.
+
+## Résumé
+
+Le projet livre un pipeline qui extrait des informations structurées de factures en
+français et en arabe, les valide avec un score de confiance par champ, et les expose via
+une API REST, avec une évaluation chiffrée de l'écart de performance entre les deux
+langues.
+
+## Contexte et objectifs
+
+La saisie manuelle des documents commerciaux reste une tâche non outillée dans la plupart
+des PME tunisiennes. Les solutions d'extraction documentaire existantes sont conçues pour
+des documents anglophones et traitent mal les documents tunisiens pour trois raisons :
+l'écriture arabe (droite à gauche, formes contextuelles des lettres), les formats locaux
+(date JJ/MM/AAAA, séparateur décimal par virgule, dinar à trois décimales, matricule
+fiscal tunisien), et l'absence de jeu de données annoté public bilingue.
+
+### Objectifs
+
+1. **Objectif principal** — concevoir, évaluer et déployer un pipeline qui extrait des
+   informations structurées de factures en français et en arabe, avec un score de
+   confiance par champ.
+2. **Objectif de mesure** — quantifier l'écart de performance entre le français et
+   l'arabe, et en identifier les causes par analyse d'erreurs.
+3. **Objectif de livraison** — exposer le système via une API REST documentée et une
+   interface de relecture, conteneurisés et reproductibles.
+4. **Objectif secondaire** — produire un jeu de données annoté de documents bilingues,
+   réutilisable pour des travaux ultérieurs.
+
+## Cadre
+
+Projet de stage d'été réalisé en autonomie, soutenu devant un jury universitaire.
+Entreprise d'accueil : Codisia. Durée de réalisation : six semaines. Aucune donnée réelle
+de l'entreprise n'est utilisée, pour des raisons de confidentialité.
+
+## Périmètre
+
+Le périmètre est volontairement resserré sur un seul type de document.
+
+### Hypothèses de travail
+
+- Un document contient une seule facture.
+- Les documents ne dépassent pas trois pages.
+- Le texte est imprimé, non manuscrit.
+- Une connexion internet est disponible pour les appels au LLM.
+- **[Ajout]** Une facture n'applique qu'un seul taux de TVA. Une facture multi-taux est
+  hors périmètre et sera signalée comme non conforme plutôt que mal validée.
+
+| | Inclus | Exclu |
+|---|---|---|
+| Types de documents | Factures d'achat et de vente | Contrats, bulletins de paie, documents manuscrits |
+| Langues | Français, arabe, documents mixtes | Anglais, autres langues |
+| Formats d'entrée | PDF texte, PDF scanné, PNG, JPEG | Formats bureautiques, courriels, photos très dégradées |
+| Traitement | Extraction, validation, score de confiance | Rapprochement comptable, génération d'écritures |
+| Interface | API REST, interface de relecture | Application mobile, intégration ERP |
+| Déploiement | Conteneur Docker en local | Hébergement cloud en production, haute disponibilité |
+| Modèles | Appel à un LLM par API, OCR pré-entraîné | Entraînement ou affinage d'un modèle propre |
+
+### Évolutions possibles, hors périmètre
+
+L'affinage d'un modèle de reconnaissance optique sur l'arabe, l'extension à d'autres
+types de documents et le rapprochement automatique avec une base de commandes, pour un
+projet de fin d'études.
+
+## Exigences fonctionnelles
+
+Chaque exigence porte un identifiant pour être tracée dans les tests et le rapport.
+
+| Code | Exigence | Priorité |
+|---|---|---|
+| EF-01 | Accepter un document en PDF, PNG ou JPEG | Haute |
+| EF-02 | Extraire le texte directement si le PDF contient une couche texte | Haute |
+| EF-03 | Basculer automatiquement sur la reconnaissance optique si le document est une image | Haute |
+| EF-04 | Détecter la langue dominante du document et choisir le modèle OCR correspondant | Haute |
+| EF-05 | Extraire les champs définis au schéma d'extraction, dans un objet JSON conforme | Haute |
+| EF-06 | Rejeter et relancer toute sortie du LLM non conforme au schéma | Haute |
+| EF-07 | Appliquer les règles de validation métier et calculer un score de confiance par champ | Haute |
+| EF-08 | Marquer pour relecture humaine tout champ sous le seuil de confiance | Haute |
+| EF-09 | Enregistrer en base le document, les champs extraits et le journal du traitement | Haute |
+| EF-10 | Exposer un point d'entrée d'envoi de document retournant un identifiant de traitement | Haute |
+| EF-11 | Exposer un point d'entrée de consultation d'un résultat par identifiant | Haute |
+| EF-12 | Exposer un point d'entrée de listage de l'historique des traitements | Moyenne |
+| EF-13 | Permettre la correction manuelle d'un champ via l'interface, et la conserver | Moyenne |
+| EF-14 | Afficher un tableau de bord de qualité : volume traité, taux de réussite par champ, comparaison par langue | Moyenne |
+| EF-15 | Exporter les résultats en CSV ou Excel | Basse |
+| EF-16 | Traiter un lot de documents en une seule opération | Basse |
+
+Les exigences de priorité haute constituent le produit minimum viable et doivent être
+livrées avant la semaine 5 (fin de la semaine 4 du planning interne). Les exigences
+basses ne sont tentées que si le planning le permet.
+
+**[Ajout] EF-17** (Moyenne) — Normaliser les chiffres arabo-indiens (٠-٩) en chiffres
+latins avant toute validation de montant ou de date.
+
+**[Ajout] EF-18** (Haute) — Mettre en cache les réponses du LLM par empreinte du texte
+d'entrée, pour limiter la consommation des quotas gratuits pendant l'évaluation.
+
+## Technologies retenues
+
+Le critère de sélection est double : reproductibilité sur une machine d'étudiant, et
+valeur du choix sur le marché de l'emploi.
+
+| Couche | Technologie | Justification |
+|---|---|---|
+| Langage | Python 3.11+ | Exigé dans toutes les offres data et IA |
+| Lecture PDF | pypdf | Léger, suffisant pour l'extraction de couche texte |
+| Rasterisation PDF → image | **[Ajout]** pypdfium2 | Installation pip pure, sans dépendance système externe (contrairement à poppler) |
+| Reconnaissance optique | Tesseract via pytesseract, modèles fra et ara | Gratuit, hors ligne, seul moteur libre avec un modèle arabe exploitable |
+| Prétraitement image | OpenCV, Pillow | Redressement, binarisation, correction de contraste avant OCR |
+| Génération de documents | ReportLab, arabic-reshaper, python-bidi | Rendu correct de l'arabe en PDF |
+| Contrat de sortie | Pydantic v2 | Valide et contraint la sortie du LLM |
+| Extraction sémantique | API LLM (Gemini ou Groq, offres gratuites) | Pas de carte bancaire requise ; résiste à la variabilité des mises en page |
+| Base de données | PostgreSQL, SQLAlchemy | SQLite accepté en développement |
+| API | FastAPI, Uvicorn | Documentation Swagger automatique |
+| Interface | Streamlit | Interface web en Python pur |
+| Tests | pytest | Tests unitaires par couche |
+| Conteneurisation | Docker, Docker Compose | Reproductibilité |
+| Versionnement | Git, GitHub | Livrable consultable par un recruteur |
+
+### Choix écartés, et pourquoi
+
+- **LangChain** — écarté au profit d'appels directs ; nuit à la compréhension et à la
+  défense du projet en soutenance.
+- **LayoutLM, Donut** — écartés car ils exigent un affinage sur des milliers de documents
+  annotés, hors périmètre de six semaines.
+- **Azure Document Intelligence, AWS Textract** — écartés pour coût, support limité de
+  l'arabe, et absence de valeur pédagogique.
+- **Expressions régulières seules** — écartées car elles échouent au changement de mise
+  en page ; conservées dans la couche de validation pour contrôler des formats connus.
+- **[Ajout] poppler-utils / pdf2image** — écarté au profit de pypdfium2, pour éviter une
+  dépendance système absente par défaut sous Windows.
+
+## Schéma d'extraction
+
+Le schéma est le contrat du système. Implémenté en Pydantic v2.
+
+| Champ | Type | Obligatoire | Règle de validation |
+|---|---|---|---|
+| type_document | énumération | oui | facture, devis ou reçu |
+| langue | énumération | oui | fr, ar ou mixte |
+| fournisseur_nom | texte | oui | non vide, 2 à 120 caractères |
+| fournisseur_matricule_fiscal | texte | non | format tunisien, contrôlable par expression régulière |
+| numero_facture | texte | oui | non vide |
+| date_emission | date | oui | normalisée en AAAA-MM-JJ ; comprise entre 2015 et l'année en cours |
+| client_nom | texte | non | — |
+| lignes | liste d'objets | non | chaque ligne : désignation, quantité, prix unitaire, montant |
+| sous_total_ht | décimal | oui | positif ; égal à la somme des montants de lignes si les lignes sont présentes |
+| taux_tva | décimal | oui | appartient à l'ensemble {0, 7, 13, 19} |
+| montant_tva | décimal | oui | égal à sous_total_ht × taux_tva, à la tolérance près (voir ci-dessous) |
+| **[Ajout]** timbre_fiscal | décimal | non | 0 ou 1,000 TND ; absent ou nul pour les devis |
+| total_ttc | décimal | oui | égal à sous_total_ht + montant_tva + timbre_fiscal, à la tolérance près |
+| devise | énumération | oui | TND, EUR ou USD |
+
+**[Modifié] Tolérance des règles arithmétiques, par devise :**
+
+| Devise | Décimales | Tolérance |
+|---|---|---|
+| TND | 3 | 0,001 |
+| EUR | 2 | 0,01 |
+| USD | 2 | 0,01 |
+
+### Champs calculés par le système
+
+| Champ | Type | Rôle |
+|---|---|---|
+| confiance | objet | un score entre 0 et 1 par champ extrait |
+| necessite_relecture | booléen | vrai si au moins un champ passe sous le seuil |
+| regles_echouees | liste de texte | identifiants des règles de validation non satisfaites |
+| duree_traitement_ms | entier | mesure de performance, alimentée dans le journal |
+| methode_lecture | énumération | texte_direct ou ocr ; sert à l'analyse d'erreurs |
+
+### Logique du score de confiance
+
+Le score part de 1,0 et subit des pénalités cumulatives, plancher à 0.
+
+**[Ajout] Barème de départ** (ajustable après l'évaluation, section ci-dessous) :
+
+| Pénalité | Valeur |
+|---|---|
+| Champ obligatoire absent | −0,50 |
+| Échec d'une règle de cohérence arithmétique | −0,30 |
+| Format non reconnu (ex. matricule fiscal, date) | −0,20 |
+| Valeur issue d'une page lue par OCR dont la confiance moyenne est faible (< 0,70) | −0,15 |
+
+Le seuil de déclenchement de la relecture est fixé à 0,80 et sera ajusté d'après les
+résultats de l'évaluation (précision/rappel du drapeau de relecture, voir ci-dessous).
+
+Les trois règles arithmétiques sur `sous_total_ht`, `montant_tva` et `total_ttc`
+constituent le mécanisme de contrôle le plus fiable du système.
+
+## [Ajout] Protocole d'évaluation
+
+Répond à l'objectif de mesure (objectif 2).
+
+### Jeu de test
+
+- Environ 150 à 200 factures synthétiques, générées avec vérité terrain connue
+  (objectif secondaire 4).
+- Répartition équilibrée : ~40 % français, ~40 % arabe, ~20 % mixte.
+- Pour chaque facture, deux versions : lecture directe (PDF texte) et lecture par OCR
+  (version « scannée » dégradée : rotation, bruit, flou, compression).
+
+### Métriques
+
+1. **Exactitude par champ** (`exact match` après normalisation) — calculée séparément
+   pour le français, l'arabe et le mixte, et pour chaque méthode de lecture
+   (`texte_direct` vs `ocr`).
+2. **Taux d'erreur de caractères (CER)** en sortie d'OCR, par langue.
+3. **Précision et rappel du drapeau `necessite_relecture`** par rapport à un jugement de
+   référence (champ réellement correct ou non), pour calibrer le seuil de 0,80.
+4. **Taux de détection des erreurs par les règles arithmétiques** (combien d'erreurs
+   d'extraction injectées sont effectivement détectées sans intervention humaine).
+
+### Analyse d'erreurs
+
+Chaque erreur observée est classée dans une seule des quatre catégories : OCR (texte
+source mal reconnu), LLM (texte source correct, extraction erronée), normalisation
+(valeur extraite correcte mais mal convertie), validation (règle de validation elle-même
+incorrecte ou trop stricte). Cette classification sert à expliquer l'écart FR/AR, pas
+seulement à le mesurer.
+
+## Suivi
+
+Le détail opérationnel (tâches, estimations, dépendances, planning par semaine) est
+tenu dans [`TACHES.md`](../TACHES.md), à la racine du projet.
