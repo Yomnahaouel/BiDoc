@@ -107,8 +107,8 @@ dépendances (Tesseract, PostgreSQL, API Groq), pas seulement des simulations.
 
 | ID | Tâche | Estim. | Dépend de | Critère de fin |
 |---|---|---|---|---|
-| T34 ⚪ | Export CSV / Excel | 0,5 | T28 | EF-15 |
-| T35 ⚪ | Traitement par lot | 0,5 | T25 | EF-16 |
+| T34 ⚪ ✅ | Export CSV / Excel | 0,5 | T28 | [api/export.py](api/export.py) — EF-15 ; 16 tests, bouton de téléchargement dans Streamlit |
+| T35 ⚪ ✅ | Traitement par lot | 0,5 | T25 | [api/main.py](api/main.py) — EF-16 ; `POST /documents/lot` ; 4 tests, vérifié réellement (2 PDF + 1 fichier invalide, les deux PDF traités, le fichier invalide rejeté sans bloquer les autres) |
 | T36 | Couverture de tests, nettoyage du code, README (installation, usage, architecture) | 1 | — | Un tiers lance le projet depuis le README seul |
 | T37 | Rapport de stage | 2 | T32, T33 | Exigences tracées vers les tests et les résultats |
 | T38 | Diapositives et démonstration de soutenance | 1 | T37 | Démo répétée de bout en bout |

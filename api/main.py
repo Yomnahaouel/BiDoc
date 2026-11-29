@@ -124,6 +124,17 @@ class CorrectionChampRequete(BaseModel):
     valeur: Any
 
 
+class ElementLotReponse(BaseModel):
+    nom_fichier: str
+    id: str | None
+    statut: str
+    erreur: str | None = None
+
+
+class LotEnvoyeReponse(BaseModel):
+    documents: list[ElementLotReponse]
+
+
 class HistoriqueReponse(BaseModel):
     total: int
     page: int
@@ -196,6 +207,36 @@ def sante() -> dict[str, str]:
     return {"statut": "ok"}
 
 
+def _accepter_document(
+    contenu: bytes,
+    nom_fichier: str,
+    taches_de_fond: BackgroundTasks,
+    fabrique: sessionmaker[Session],
+    session: Session,
+    client: ClientLLM,
+    cache: CacheLLM,
+) -> ElementLotReponse:
+    """Logique commune à l'envoi d'un document seul (EF-10) et par lot
+    (EF-16) : détecte le format, crée l'enregistrement, écrit le fichier et
+    programme le traitement en tâche de fond. Un format non supporté est
+    rapporté dans la réponse (statut "rejete"), pas levé en exception : un
+    lot ne doit pas échouer en bloc à cause d'un seul fichier invalide."""
+    try:
+        type_fichier = detecter_type_fichier(contenu)
+    except FormatNonSupporte as exc:
+        return ElementLotReponse(nom_fichier=nom_fichier, id=None, statut="rejete", erreur=str(exc))
+
+    document = creer_document_en_cours(session, nom_fichier, type_fichier.value)
+
+    DOSSIER_UPLOADS.mkdir(parents=True, exist_ok=True)
+    chemin = DOSSIER_UPLOADS / f"{document.identifiant_public}.{type_fichier.value}"
+    chemin.write_bytes(contenu)
+
+    taches_de_fond.add_task(_traiter_en_arriere_plan, fabrique, document.identifiant_public, chemin, client, cache)
+
+    return ElementLotReponse(nom_fichier=nom_fichier, id=document.identifiant_public, statut=document.statut.value)
+
+
 @app.post("/documents", response_model=DocumentEnvoyeReponse, status_code=202)
 async def envoyer_document(
     fichier: UploadFile,
@@ -209,20 +250,36 @@ async def envoyer_document(
     identifiant de traitement. Le pipeline (T24) s'exécute en tâche de
     fond ; l'état d'avancement se consulte via `GET /documents/{id}`."""
     contenu = await fichier.read()
-    try:
-        type_fichier = detecter_type_fichier(contenu)
-    except FormatNonSupporte as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    resultat = _accepter_document(
+        contenu, fichier.filename or "document", taches_de_fond, fabrique, session, client, cache
+    )
+    if resultat.statut == "rejete":
+        raise HTTPException(status_code=422, detail=resultat.erreur)
+    return DocumentEnvoyeReponse(id=resultat.id, statut=resultat.statut)
 
-    document = creer_document_en_cours(session, fichier.filename or "document", type_fichier.value)
 
-    DOSSIER_UPLOADS.mkdir(parents=True, exist_ok=True)
-    chemin = DOSSIER_UPLOADS / f"{document.identifiant_public}.{type_fichier.value}"
-    chemin.write_bytes(contenu)
-
-    taches_de_fond.add_task(_traiter_en_arriere_plan, fabrique, document.identifiant_public, chemin, client, cache)
-
-    return DocumentEnvoyeReponse(id=document.identifiant_public, statut=document.statut.value)
+@app.post("/documents/lot", response_model=LotEnvoyeReponse, status_code=202)
+async def envoyer_lot_documents(
+    fichiers: list[UploadFile],
+    taches_de_fond: BackgroundTasks,
+    fabrique: sessionmaker[Session] = Depends(dependance_fabrique_session),
+    session: Session = Depends(dependance_session),
+    client: ClientLLM = Depends(dependance_client),
+    cache: CacheLLM = Depends(dependance_cache),
+) -> LotEnvoyeReponse:
+    """EF-16 : traite un lot de documents en une seule opération. Chaque
+    fichier est accepté ou rejeté indépendamment (un format non supporté
+    dans le lot n'empêche pas le traitement des autres) ; chacun suit
+    ensuite le pipeline (T24) en tâche de fond, comme à l'envoi unitaire."""
+    elements = []
+    for fichier in fichiers:
+        contenu = await fichier.read()
+        elements.append(
+            _accepter_document(
+                contenu, fichier.filename or "document", taches_de_fond, fabrique, session, client, cache
+            )
+        )
+    return LotEnvoyeReponse(documents=elements)
 
 
 @app.get("/statistiques", response_model=StatistiquesReponse)
