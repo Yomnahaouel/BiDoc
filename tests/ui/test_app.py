@@ -42,15 +42,21 @@ def _reponse_factice(donnees, statut_code: int = 200):
     reponse = SimpleNamespace()
     reponse.status_code = statut_code
     reponse.json = lambda: donnees
+    reponse.content = donnees if isinstance(donnees, bytes) else b""
     reponse.raise_for_status = lambda: None
     return reponse
 
 
 def _routeur_get(reponses_par_suffixe: dict[str, object]):
     """Construit un faux `requests.get` : répond selon le suffixe de l'URL
-    demandée, avec l'historique et les statistiques vides par défaut (les
-    deux sont toujours appelés, un onglet par onglet, à chaque run)."""
-    base = {"/documents": HISTORIQUE_VIDE, "/statistiques": STATISTIQUES_VIDES}
+    demandée, avec l'historique, les statistiques et un export vides par
+    défaut (tous appelés, un onglet par onglet, à chaque run — l'export est
+    un bouton de téléchargement, qui prépare ses données à chaque run)."""
+    base: dict[str, object] = {
+        "/documents": HISTORIQUE_VIDE,
+        "/statistiques": STATISTIQUES_VIDES,
+        "/documents/export": b"id,nom_fichier\n",
+    }
     base.update(reponses_par_suffixe)
 
     def faux_get(url, **kwargs):
@@ -166,6 +172,20 @@ def test_tableau_de_bord_affiche_les_metriques(monkeypatch):
     assert not at.exception
     valeurs_metriques = [m.value for m in at.metric]
     assert "10" in valeurs_metriques
+
+
+def test_onglet_historique_a_les_boutons_dexport(monkeypatch):
+    monkeypatch.setattr(requests, "get", _routeur_get({}))
+
+    at = AppTest.from_file(CHEMIN_APP)
+    at.run()
+
+    assert not at.exception
+    labels_boutons = [b.label for b in at.button if hasattr(b, "label")]
+    download_labels = [d.label for d in at.get("download_button")] if at.get("download_button") else []
+    tous_labels = labels_boutons + download_labels
+    assert any("CSV" in label for label in tous_labels)
+    assert any("Excel" in label for label in tous_labels)
 
 
 def test_tableau_de_bord_vide_sans_erreur(monkeypatch):

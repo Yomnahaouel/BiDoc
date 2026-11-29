@@ -62,6 +62,12 @@ def obtenir_statistiques(url_api: str) -> dict[str, Any]:
     return reponse.json()
 
 
+def telecharger_export(url_api: str, format_export: str, **filtres: Any) -> bytes:
+    reponse = requests.get(f"{url_api}/documents/export", params={"format": format_export, **filtres})
+    reponse.raise_for_status()
+    return reponse.content
+
+
 def corriger_champ(url_api: str, identifiant: str, nom_champ: str, valeur: Any) -> dict[str, Any]:
     reponse = requests.patch(f"{url_api}/documents/{identifiant}/champs/{nom_champ}", json={"valeur": valeur})
     reponse.raise_for_status()
@@ -118,6 +124,21 @@ def _afficher_historique(url_api: str) -> None:
 
     historique = lister_historique(url_api, **filtres)
     st.caption(f"{historique['total']} document(s)")
+
+    colonne_csv, colonne_xlsx = st.columns(2)
+    colonne_csv.download_button(
+        "Exporter en CSV",
+        data=telecharger_export(url_api, "csv", **filtres),
+        file_name="documents.csv",
+        mime="text/csv",
+    )
+    colonne_xlsx.download_button(
+        "Exporter en Excel",
+        data=telecharger_export(url_api, "xlsx", **filtres),
+        file_name="documents.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+
     for resume in historique["documents"]:
         etiquette = "⚠️ " if resume["necessite_relecture"] else ""
         if st.button(

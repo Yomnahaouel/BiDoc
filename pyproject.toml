@@ -25,6 +25,7 @@ dependencies = [
     "python-multipart>=0.0.9",
     "streamlit>=1.32",
     "pandas>=2.2",
+    "openpyxl>=3.1",
 ]
 
 [project.optional-dependencies]

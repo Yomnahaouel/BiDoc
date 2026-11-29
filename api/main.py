@@ -15,10 +15,11 @@ from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Response, UploadFile
 from pydantic import BaseModel
 from sqlalchemy.orm import Session, sessionmaker
 
+from api.export import construire_dataframe_export, exporter_csv, exporter_excel
 from api.pipeline import creer_document_en_cours, traiter_document
 from api.statistiques import calculer_statistiques
 from extraction.cache import CacheLLM
@@ -275,6 +276,41 @@ def lister_documents(
         page=page,
         taille_page=taille_page,
         documents=[_document_vers_resume(d) for d in documents],
+    )
+
+
+@app.get("/documents/export")
+def exporter_documents(
+    format: str = "csv",
+    statut: str | None = None,
+    langue: str | None = None,
+    necessite_relecture: bool | None = None,
+    session: Session = Depends(dependance_session),
+) -> Response:
+    """EF-15 : export des résultats en CSV ou Excel, mêmes filtres que
+    l'historique (EF-12). Déclarée avant `/documents/{identifiant}` : sinon
+    FastAPI matcherait "export" comme un identifiant de document."""
+    if format not in ("csv", "xlsx"):
+        raise HTTPException(status_code=422, detail="format invalide (csv ou xlsx attendu)")
+    if statut is not None and statut not in {s.value for s in StatutDocument}:
+        valeurs = ", ".join(s.value for s in StatutDocument)
+        raise HTTPException(status_code=422, detail=f"statut invalide ({valeurs} attendus)")
+
+    df = construire_dataframe_export(session, statut=statut, langue=langue, necessite_relecture=necessite_relecture)
+
+    if format == "csv":
+        contenu = exporter_csv(df)
+        media_type = "text/csv"
+        nom_fichier = "documents.csv"
+    else:
+        contenu = exporter_excel(df)
+        media_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        nom_fichier = "documents.xlsx"
+
+    return Response(
+        content=contenu,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{nom_fichier}"'},
     )
 
 
