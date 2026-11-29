@@ -109,11 +109,16 @@ dépendances (Tesseract, PostgreSQL, API Groq), pas seulement des simulations.
 |---|---|---|---|---|
 | T34 ⚪ ✅ | Export CSV / Excel | 0,5 | T28 | [api/export.py](api/export.py) — EF-15 ; 16 tests, bouton de téléchargement dans Streamlit |
 | T35 ⚪ ✅ | Traitement par lot | 0,5 | T25 | [api/main.py](api/main.py) — EF-16 ; `POST /documents/lot` ; 4 tests, vérifié réellement (2 PDF + 1 fichier invalide, les deux PDF traités, le fichier invalide rejeté sans bloquer les autres) |
-| T36 | Couverture de tests, nettoyage du code, README (installation, usage, architecture) | 1 | — | Un tiers lance le projet depuis le README seul |
-| T37 | Rapport de stage | 2 | T32, T33 | Exigences tracées vers les tests et les résultats |
-| T38 | Diapositives et démonstration de soutenance | 1 | T37 | Démo répétée de bout en bout |
+| T36 ✅ | Couverture de tests, nettoyage du code, README (installation, usage, architecture) | 1 | — | [README.md](README.md) — 278 tests, couverture 94 % (`pytest --cov`), code mort retiré (`storage/database.py`) |
+| T37 | Rapport de stage | 2 | T32, T33 | Exigences tracées vers les tests et les résultats — **reporté, à faire séparément à la demande de l'utilisateur** |
+| T38 | Diapositives et démonstration de soutenance | 1 | T37 | Démo répétée de bout en bout — **reporté avec T37** |
 
-Marge : T34 et T35 sont les premières tâches à sacrifier en cas de retard.
+Marge : T34 et T35 étaient les premières tâches à sacrifier en cas de retard — finalement faites, aucun retard constaté.
+
+**Code terminé (S1-S6 hors T37/T38)** : les 36 tâches de code du projet sont faites,
+testées et, pour chacune, vérifiées en conditions réelles au moins une fois (Tesseract,
+PostgreSQL, Docker, API LLM réelle). Reste T37 (rapport de stage) et T38 (soutenance),
+volontairement reportés — de la rédaction, pas du code.
 
 ---
 

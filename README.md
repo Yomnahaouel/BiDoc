@@ -1,35 +1,189 @@
 # BiDoc — Extraction d'informations sur factures bilingues FR/AR
 
 Pipeline qui extrait des informations structurées de factures en français et en arabe,
-les valide avec un score de confiance par champ, et les expose via une API REST.
+les valide avec un score de confiance par champ, et les expose via une API REST et une
+interface de relecture.
 
-Voir [TACHES.md](TACHES.md) pour le détail des tâches et le planning.
+- [TACHES.md](TACHES.md) : détail des tâches, planning, résultats obtenus semaine par
+  semaine.
+- [docs/CAHIER_DES_CHARGES.md](docs/CAHIER_DES_CHARGES.md) : cahier des charges complet
+  (objectifs, périmètre, schéma d'extraction, protocole d'évaluation, limitations
+  connues et résultats chiffrés).
+
+## Sommaire
+
+- [Structure du projet](#structure-du-projet)
+- [Prérequis](#prérequis)
+- [Installation](#installation)
+- [Lancer le projet](#lancer-le-projet)
+- [Utiliser l'API](#utiliser-lapi)
+- [Interface de relecture (Streamlit)](#interface-de-relecture-streamlit)
+- [Générer des factures de test](#générer-des-factures-de-test)
+- [Lancer l'évaluation complète](#lancer-lévaluation-complète)
+- [Tests](#tests)
+- [Limitations connues](#limitations-connues)
 
 ## Structure du projet
 
 ```
-ingestion/    détection de format, extraction de la couche texte, rasterisation
-ocr/          prétraitement d'image et reconnaissance optique (Tesseract)
-extraction/   appel au LLM, prompt, validation Pydantic, normalisation
-validation/   règles métier, score de confiance
-storage/      modèles SQLAlchemy, accès base de données
-api/          FastAPI (points d'entrée REST)
-ui/           interface Streamlit (relecture, tableau de bord)
-eval/         génération du jeu de données synthétique, scripts d'évaluation
-tests/        tests pytest, un sous-dossier par module
-data/         jeu de données généré et base SQLite locale (non versionnés)
+ingestion/    détection de format (PDF/PNG/JPEG), extraction de la couche texte,
+              rastérisation pour l'OCR
+ocr/          prétraitement d'image, Tesseract, détection de la langue dominante
+extraction/   client LLM (Gemini/Groq), prompt, cache, boucle de validation/relance,
+              schéma Pydantic, normalisation des valeurs
+validation/   règles métier (cohérence arithmétique), score de confiance par champ
+storage/      modèles SQLAlchemy, connexion à la base de données
+api/          FastAPI : points d'entrée REST, pipeline de bout en bout, export,
+              statistiques du tableau de bord
+ui/           interface Streamlit (envoi, consultation, correction, historique,
+              tableau de bord)
+eval/         génération de factures synthétiques FR/AR, dégradation « scan »,
+              scripts d'évaluation et d'analyse d'erreurs
+tests/        tests pytest, organisés en miroir des dossiers ci-dessus
+docs/         cahier des charges
+data/         jeu de données généré, cache LLM, base SQLite locale — non versionné
 ```
+
+## Prérequis
+
+- **Python 3.11+**
+- **Un compte gratuit Gemini ou Groq** (clé d'API), pour l'extraction sémantique
+- **Pour lancer l'OCR en local, hors Docker** : [Tesseract OCR](https://github.com/tesseract-ocr/tesseract)
+  installé, avec les modèles de langue `fra` et `ara`. Sous Windows, l'installeur
+  [UB-Mannheim](https://github.com/UB-Mannheim/tesseract/wiki) propose ces modèles au
+  choix de l'installation.
+  **Sans Tesseract installé**, le projet reste pleinement utilisable : seule la
+  bascule OCR (EF-03, documents scannés) est indisponible — la lecture directe de PDF
+  texte fonctionne normalement, et les tests concernés par l'OCR sont automatiquement
+  sautés (`pytest.mark.skipif`).
+- **Docker et Docker Compose** (optionnel mais recommandé) : fournit Tesseract,
+  PostgreSQL et les polices nécessaires sans rien installer sur la machine.
 
 ## Installation
 
 ```bash
 python -m venv .venv
+```
+
+```bash
+# Windows
 .venv\Scripts\activate
+# macOS / Linux
+source .venv/bin/activate
+```
+
+```bash
 pip install -e ".[dev]"
+```
+
+```bash
 cp .env.example .env
 ```
 
-Renseigner les clés d'API dans `.env` (Gemini ou Groq).
+Puis éditer `.env` :
+- `LLM_PROVIDER` : `gemini` ou `groq`.
+- `GEMINI_API_KEY` ou `GROQ_API_KEY` : la clé du fournisseur choisi.
+- Les autres valeurs ont des défauts raisonnables pour un usage local (SQLite, seuil
+  de confiance à 0,80). `GEMINI_MODEL` / `GROQ_MODEL` : à vérifier/ajuster, les offres
+  gratuites des fournisseurs évoluent.
+
+## Lancer le projet
+
+### Option A — Docker (recommandé, aucune installation système requise)
+
+```bash
+docker compose up --build
+```
+
+Démarre l'API (port 8000) et PostgreSQL. L'image contient déjà Tesseract (fra + ara)
+et les polices nécessaires au rendu arabe.
+
+- API : [http://localhost:8000](http://localhost:8000)
+- Documentation Swagger générée automatiquement : [http://localhost:8000/docs](http://localhost:8000/docs)
+
+### Option B — En local, sans Docker
+
+```bash
+uvicorn api.main:app --reload
+```
+
+Utilise SQLite par défaut (`data/bidoc.db`, créé automatiquement). Nécessite Tesseract
+installé pour la lecture de documents scannés (cf. [Prérequis](#prérequis)).
+
+## Utiliser l'API
+
+```bash
+# Envoyer un document
+curl -X POST http://localhost:8000/documents \
+  -F "fichier=@facture.pdf;type=application/pdf"
+# -> {"id": "...", "statut": "en_cours"}
+
+# Consulter le résultat
+curl http://localhost:8000/documents/<id>
+
+# Envoyer plusieurs documents en une seule opération
+curl -X POST http://localhost:8000/documents/lot \
+  -F "fichiers=@facture1.pdf;type=application/pdf" \
+  -F "fichiers=@facture2.pdf;type=application/pdf"
+
+# Historique (paginé, filtrable par statut/langue/relecture)
+curl "http://localhost:8000/documents?statut=termine&langue=ar"
+
+# Corriger un champ manuellement
+curl -X PATCH http://localhost:8000/documents/<id>/champs/numero_facture \
+  -H "Content-Type: application/json" -d '{"valeur": "FAC-2026-0042"}'
+
+# Exporter les résultats
+curl "http://localhost:8000/documents/export?format=csv" -o documents.csv
+curl "http://localhost:8000/documents/export?format=xlsx" -o documents.xlsx
+
+# Statistiques du tableau de bord
+curl http://localhost:8000/statistiques
+```
+
+Référence complète et interactive : `/docs` (Swagger) une fois l'API démarrée.
+
+## Interface de relecture (Streamlit)
+
+L'API doit tourner au préalable (Docker ou local). Dans un second terminal :
+
+```bash
+streamlit run ui/app.py
+```
+
+Ouvre `http://localhost:8501`. Trois onglets : envoi et consultation (avec correction
+de champ), historique (filtres, export CSV/Excel), tableau de bord de qualité.
+L'interface se connecte à l'API via `API_BASE_URL` (`.env`, par défaut
+`http://localhost:8000`).
+
+## Générer des factures de test
+
+Aucune donnée réelle n'est utilisée dans ce projet (confidentialité) : un générateur
+produit des factures synthétiques FR/AR/mixtes, avec vérité terrain, en version PDF
+texte et version « scannée » dégradée.
+
+```python
+from pathlib import Path
+from eval.generateur_donnees import generer_facture
+from eval.rendu_pdf import generer_document
+from extraction.schema import Langue
+
+facture = generer_facture(Langue.AR)
+chemin_pdf, chemin_verite = generer_document(facture, Path("data/generated/demo"), "exemple")
+```
+
+## Lancer l'évaluation complète
+
+```bash
+python -m eval.executer_evaluation 20
+```
+
+Génère 20 factures, les traite (lecture directe + OCR sur scan dégradé), calcule
+l'exactitude par champ/langue/méthode, classe les erreurs détectées (OCR / LLM /
+artefact de génération) et calibre le seuil de relecture. Le protocole d'évaluation du
+cahier des charges vise 150 à 200 documents ; le temps d'exécution dépend du débit
+autorisé par l'offre LLM gratuite utilisée. Passer `--sans-ocr` pour n'évaluer que la
+lecture directe (plus rapide, ne nécessite pas Tesseract).
 
 ## Tests
 
@@ -37,26 +191,27 @@ Renseigner les clés d'API dans `.env` (Gemini ou Groq).
 pytest
 ```
 
-## Lancer en local avec Docker
+278 tests. Ceux qui nécessitent un vrai Tesseract sont automatiquement sautés si
+l'exécutable n'est pas trouvé sur le PATH (`pytest.mark.skipif`) ; tous les modules
+concernés ont été vérifiés avec un Tesseract réel dans un conteneur Docker (cf.
+[TACHES.md](TACHES.md)).
 
 ```bash
-docker compose up --build
+pytest --cov=. --cov-report=term-missing
 ```
 
-L'API est alors disponible sur `http://localhost:8000` (documentation Swagger sur
-`/docs`).
+Couverture globale : 94 %.
 
-## Interface de relecture (Streamlit)
+## Limitations connues
 
-L'API doit tourner au préalable (localement ou via Docker). Dans un second terminal :
+Deux constats réels, documentés en détail dans
+[docs/CAHIER_DES_CHARGES.md](docs/CAHIER_DES_CHARGES.md) :
 
-```bash
-streamlit run ui/app.py
-```
-
-L'interface se connecte à l'API via `API_BASE_URL` (`.env`, par défaut
-`http://localhost:8000`).
-
-## État du projet
-
-En cours — voir [TACHES.md](TACHES.md) pour l'avancement par semaine (S1 à S6).
+1. **Le générateur de PDF synthétique** ne reconstruit pas de table ToUnicode pour
+   l'arabe reshapé : la lecture directe (`texte_direct`) d'un PDF arabe généré par ce
+   projet renvoie des glyphes déformés, pas le texte logique — un artefact du jeu de
+   données de test, indépendant du pipeline réel (le chemin OCR n'est pas affecté).
+2. **Le seuil de relecture par défaut (0,80)** a un rappel mesuré de seulement 12 % sur
+   un échantillon réel : la plupart des erreurs ne sont pas signalées. Le F1 optimal
+   observé est à 0,90. Non modifié dans le code sur un échantillon aussi petit — à
+   confirmer sur le jeu complet.
