@@ -7,7 +7,6 @@ SQLite en développement (valeur par défaut), PostgreSQL en conteneur
 from __future__ import annotations
 
 import os
-from collections.abc import Generator
 
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session, sessionmaker
@@ -36,13 +35,3 @@ def creer_fabrique_session(moteur: Engine) -> sessionmaker[Session]:
 
 def initialiser_base(moteur: Engine) -> None:
     Base.metadata.create_all(bind=moteur)
-
-
-def obtenir_session(fabrique: sessionmaker[Session]) -> Generator[Session]:
-    """Générateur de session, utilisable comme dépendance FastAPI (T25) :
-    ouvre une session, la ferme systématiquement après usage."""
-    session = fabrique()
-    try:
-        yield session
-    finally:
-        session.close()
