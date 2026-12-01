@@ -301,6 +301,31 @@ périmètre des six semaines : un second signal de confiance sur les champs text
 (ex. un second appel LLM de vérification croisée), que le score actuel ne peut pas
 fournir par construction.
 
+**[Ajout] Vérification croisée du score de confiance (mesure avant/après).** Pour
+répondre au constat de T33 (le drapeau de relecture manquait la plupart des erreurs sur
+les champs textuels), une seconde extraction indépendante est lancée avec un prompt
+formulé différemment (`extraction/verification.py`) ; un champ sur lequel les deux
+réponses divergent reçoit une pénalité de 0,40 et passe sous le seuil de relecture.
+Mesure réelle (Docker, Groq, 18 documents vérifiés, mêmes prédictions dans les deux
+cas, seul le score change), seuil 0,80 :
+
+| Score | Précision | Rappel | F1 |
+|---|---|---|---|
+| Sans vérification croisée | 0,75 | 0,15 | 0,25 |
+| Avec vérification croisée | 0,62 | **0,40** | **0,48** |
+
+Le rappel est multiplié par environ 2,7 et le F1 par 1,9, au prix d'une précision plus
+faible (davantage de champs corrects signalés à tort). **Ce n'est pas résolu pour
+autant** : 60 % des erreurs restent non signalées. Raison structurelle : les deux
+extractions lisent le *même texte source*. Quand l'erreur vient de la lecture (OCR
+défaillant, texte arabe déformé du générateur synthétique), les deux passes se
+trompent de la même façon et concordent, donc rien n'est signalé. La vérification
+croisée détecte les erreurs du LLM, pas celles du texte qu'on lui donne. Échantillon
+petit (18 documents, 20 erreurs) : à confirmer sur le jeu complet. Coût : un second
+appel LLM par document, désactivable (`VERIFICATION_CROISEE=false`). Au passage, 5 documents
+sur 23 n'ont pas pu être vérifiés (quota de l'offre gratuite) : aucune pénalité n'est
+alors appliquée, une vérification manquante n'étant pas une preuve d'erreur.
+
 ## Suivi
 
 Le détail opérationnel (tâches, estimations, dépendances, planning par semaine) est

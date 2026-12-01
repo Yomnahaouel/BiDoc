@@ -69,14 +69,22 @@ def executer(n_documents: int, inclure_ocr: bool, dossier: Path = DOSSIER_EVALUA
     ecrire_rapport_erreurs_csv(erreurs, chemin_erreurs)
     print(f"\nDétail des erreurs (pour relecture et reclassement manuel) : {chemin_erreurs}")
 
-    print("\nCalibration du seuil de relecture (précision / rappel / F1) :")
-    df_seuils = balayer_seuils(resultats)
-    print(df_seuils.to_string(index=False))
-    seuil_recommande = meilleur_seuil(df_seuils)
-    if seuil_recommande is not None:
-        print(f"\nSeuil recommandé (F1 maximal) : {seuil_recommande}")
-    else:
-        print("\nPas assez de mesures pour recommander un seuil.")
+    # Même jeu de documents, mêmes prédictions : seule la source du score change.
+    # On ne compare que les documents dont la vérification a pu avoir lieu.
+    verifies = [r for r in resultats if r.confiance_verifiee is not None]
+    print(f"\n{len(verifies)} document(s) sur {len(resultats)} ont pu être vérifiés (seconde extraction).")
+    for source, titre in (
+        ("confiance", "SANS vérification croisée (score d'origine)"),
+        ("confiance_verifiee", "AVEC vérification croisée (deux extractions)"),
+    ):
+        print(f"\nCalibration du seuil de relecture — {titre} :")
+        df_seuils = balayer_seuils(verifies, source=source)
+        print(df_seuils.to_string(index=False))
+        seuil_recommande = meilleur_seuil(df_seuils)
+        if seuil_recommande is not None:
+            print(f"Seuil recommandé (F1 maximal) : {seuil_recommande}")
+        else:
+            print("Pas assez de mesures pour recommander un seuil.")
 
 
 if __name__ == "__main__":

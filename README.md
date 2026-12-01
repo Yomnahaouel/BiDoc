@@ -156,6 +156,17 @@ de champ), historique (filtres, export CSV/Excel), tableau de bord de qualité.
 L'interface se connecte à l'API via `API_BASE_URL` (`.env`, par défaut
 `http://localhost:8000`).
 
+## Fonctions de l'interface
+
+- **Relecture** : la facture d'origine à côté des champs extraits, champs modifiables, lignes de
+  produits en tableau éditable.
+- **Validation** : « Valider cette facture » (signée du nom saisi dans la barre latérale), annulable ;
+  filtre « Validée » dans l'historique.
+- **Tableau de bord** : onglet *Activité* (totaux par devise, montant par mois, principaux fournisseurs
+  et clients, produits les plus présents) et onglet *Qualité de l'extraction*.
+- **Vérification croisée** : une seconde extraction signale les champs sur lesquels deux lectures
+  divergent (`VERIFICATION_CROISEE`, activée par défaut ; elle double les appels au LLM).
+
 ## Générer des factures de test
 
 Aucune donnée réelle n'est utilisée dans ce projet (confidentialité) : un générateur
@@ -191,7 +202,7 @@ lecture directe (plus rapide, ne nécessite pas Tesseract).
 pytest
 ```
 
-278 tests. Ceux qui nécessitent un vrai Tesseract sont automatiquement sautés si
+320 tests. Ceux qui nécessitent un vrai Tesseract sont automatiquement sautés si
 l'exécutable n'est pas trouvé sur le PATH (`pytest.mark.skipif`) ; tous les modules
 concernés ont été vérifiés avec un Tesseract réel dans un conteneur Docker (cf.
 [TACHES.md](TACHES.md)).
