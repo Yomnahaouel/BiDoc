@@ -89,6 +89,40 @@ def test_valeur_a_afficher_avec_correction():
     assert valeur_a_afficher(champ) == "corrige"
 
 
+def test_envoyer_lot_documents_appelle_lendpoint_de_lot(monkeypatch):
+    """Vérifie que l'envoi groupé construit bien une requête multipart avec
+    une entrée "fichiers" par fichier (le format attendu par l'API,
+    POST /documents/lot, EF-16) et retourne la liste des résultats."""
+    from ui.app import envoyer_lot_documents
+
+    requetes_capturees = {}
+
+    def faux_post(url, files=None, **kwargs):
+        requetes_capturees["url"] = url
+        requetes_capturees["files"] = files
+        reponse = SimpleNamespace()
+        reponse.raise_for_status = lambda: None
+        reponse.json = lambda: {
+            "documents": [
+                {"nom_fichier": "a.pdf", "id": "id-a", "statut": "en_cours", "erreur": None},
+                {"nom_fichier": "b.pdf", "id": None, "statut": "rejete", "erreur": "format non supporté"},
+            ]
+        }
+        return reponse
+
+    monkeypatch.setattr(requests, "post", faux_post)
+
+    resultats = envoyer_lot_documents(
+        "http://api.test", [("a.pdf", b"contenu-a"), ("b.pdf", b"contenu-b")]
+    )
+
+    assert requetes_capturees["url"] == "http://api.test/documents/lot"
+    assert [champ for champ, _ in requetes_capturees["files"]] == ["fichiers", "fichiers"]
+    assert len(resultats) == 2
+    assert resultats[0]["statut"] == "en_cours"
+    assert resultats[1]["statut"] == "rejete"
+
+
 def test_page_se_charge_sans_erreur(monkeypatch):
     monkeypatch.setattr(requests, "get", _routeur_get({}))
 
@@ -98,7 +132,7 @@ def test_page_se_charge_sans_erreur(monkeypatch):
     assert not at.exception
     # Page par défaut : « Nouveau document ».
     titres = [h.value for h in at.header]
-    assert "Envoyer une facture" in titres
+    assert "Envoyer une ou plusieurs factures" in titres
 
 
 def test_navigation_sidebar_propose_les_trois_pages(monkeypatch):
@@ -246,7 +280,7 @@ def test_ouvrir_une_facture_depuis_lhistorique_ne_plante_pas(monkeypatch):
 
     assert not at.exception  # avant le correctif : StreamlitWidgetAlreadyInstantiatedError
     # Bascule effectivement sur la page « Nouveau document », document chargé.
-    assert any(h.value == "Envoyer une facture" for h in at.header)
+    assert any(h.value == "Envoyer une ou plusieurs factures" for h in at.header)
 
 
 def test_consulter_document_affiche_les_champs(monkeypatch):

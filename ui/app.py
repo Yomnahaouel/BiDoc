@@ -83,6 +83,18 @@ def envoyer_document(url_api: str, nom_fichier: str, contenu: bytes) -> dict[str
     return reponse.json()
 
 
+def envoyer_lot_documents(url_api: str, fichiers: list[tuple[str, bytes]]) -> list[dict[str, Any]]:
+    """Envoie plusieurs factures en une seule opération (EF-16,
+    `POST /documents/lot`). Chaque fichier est accepté ou rejeté
+    indépendamment des autres (format non supporté par exemple)."""
+    reponse = requests.post(
+        f"{url_api}/documents/lot",
+        files=[("fichiers", (nom, contenu)) for nom, contenu in fichiers],
+    )
+    reponse.raise_for_status()
+    return reponse.json()["documents"]
+
+
 def consulter_document(url_api: str, identifiant: str) -> dict[str, Any] | None:
     reponse = requests.get(f"{url_api}/documents/{identifiant}")
     if reponse.status_code == 404:
@@ -185,17 +197,48 @@ def _afficher_document(url_api: str, identifiant: str) -> None:
 
 
 def _page_document(url_api: str) -> None:
-    st.header("Envoyer une facture")
+    st.header("Envoyer une ou plusieurs factures")
     with st.container(border=True):
-        st.markdown("Déposez un fichier **PDF, PNG ou JPEG** — facture d'achat ou de vente.")
-        fichier = st.file_uploader(
-            "Facture", type=["pdf", "png", "jpg", "jpeg"], label_visibility="collapsed"
+        st.markdown(
+            "Déposez un ou plusieurs fichiers **PDF, PNG ou JPEG** — factures d'achat ou de vente. "
+            "Pour plusieurs fichiers à la fois, sélectionnez-les tous (glisser-déposer ou `Ctrl`/`Cmd` + clic)."
         )
-        if fichier is not None and st.button("📤 Envoyer la facture", type="primary"):
-            with st.spinner("Envoi en cours…"):
-                resultat = envoyer_document(url_api, fichier.name, fichier.getvalue())
-            st.session_state["identifiant_courant"] = resultat["id"]
-            st.success("Facture envoyée. Le traitement démarre — le résultat s'affiche ci-dessous.")
+        fichiers = st.file_uploader(
+            "Factures",
+            type=["pdf", "png", "jpg", "jpeg"],
+            accept_multiple_files=True,
+            label_visibility="collapsed",
+        )
+        if fichiers and st.button(f"📤 Envoyer ({len(fichiers)} fichier(s))", type="primary"):
+            if len(fichiers) == 1:
+                with st.spinner("Envoi en cours…"):
+                    resultat = envoyer_document(url_api, fichiers[0].name, fichiers[0].getvalue())
+                st.session_state["identifiant_courant"] = resultat["id"]
+                st.success("Facture envoyée. Le traitement démarre — le résultat s'affiche ci-dessous.")
+            else:
+                with st.spinner(f"Envoi de {len(fichiers)} factures…"):
+                    resultats = envoyer_lot_documents(
+                        url_api, [(f.name, f.getvalue()) for f in fichiers]
+                    )
+                nb_acceptes = sum(1 for r in resultats if r["statut"] != "rejete")
+                st.success(f"{nb_acceptes}/{len(resultats)} facture(s) acceptée(s) et en cours de traitement.")
+                st.dataframe(
+                    pd.DataFrame(
+                        [
+                            {
+                                "Fichier": r["nom_fichier"],
+                                "Résultat": "✅ Acceptée" if r["statut"] != "rejete" else f"❌ Rejetée : {r['erreur']}",
+                            }
+                            for r in resultats
+                        ]
+                    ),
+                    hide_index=True,
+                    width="stretch",
+                )
+                st.caption(
+                    "Retrouvez chaque facture dans l'onglet **Historique** une fois le traitement terminé "
+                    "(quelques secondes par facture)."
+                )
 
     st.divider()
     st.header("Résultat")
