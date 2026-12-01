@@ -134,3 +134,25 @@ def traiter_document(document: Document, chemin_fichier: Path, session, client: 
     session.commit()
     session.refresh(document)
     return document
+
+
+MESSAGE_INTERROMPU = "Traitement interrompu (redémarrage du serveur) : relancez la lecture de cette facture."
+
+
+def marquer_traitements_interrompus(session) -> int:
+    """Au démarrage, aucune lecture n'est en cours : une facture encore
+    « en_cours » a donc été interrompue (redémarrage, plantage). Sans cela,
+    elle le resterait pour toujours, et ne pourrait ni être relancée ni être
+    supprimée. Elle passe en échec avec un message explicite.
+
+    Hypothèse : un seul processus serveur (cas de ce projet, cf. Dockerfile).
+    Avec plusieurs processus, il faudrait une file d'attente partagée."""
+    documents = session.query(Document).filter(Document.statut == StatutDocument.EN_COURS).all()
+    for document in documents:
+        document.statut = StatutDocument.ECHEC
+        document.message_erreur = MESSAGE_INTERROMPU
+        document.evenements.append(
+            EvenementJournal(etape="pipeline", niveau=NiveauJournal.ERREUR, message=MESSAGE_INTERROMPU)
+        )
+    session.commit()
+    return len(documents)

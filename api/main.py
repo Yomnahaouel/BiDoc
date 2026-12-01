@@ -31,7 +31,7 @@ from api.anomalies import lister_anomalies
 from api.assistant import QuestionIncomprise, interroger
 from api.export import construire_dataframe_export, exporter_csv, exporter_excel
 from api.jeu_donnees import charger_jeux
-from api.pipeline import creer_document_en_cours, traiter_document
+from api.pipeline import creer_document_en_cours, marquer_traitements_interrompus, traiter_document
 from api.statistiques import calculer_statistiques
 from api.statistiques_metier import calculer_statistiques_metier
 from extraction.cache import CacheLLM
@@ -62,6 +62,8 @@ def initialiser_application(url: str | None = None) -> None:
     moteur = creer_moteur(url)
     initialiser_base(moteur)
     _FABRIQUE_SESSION = creer_fabrique_session(moteur)
+    with _FABRIQUE_SESSION() as session:
+        marquer_traitements_interrompus(session)
 
 
 initialiser_application()

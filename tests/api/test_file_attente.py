@@ -126,3 +126,28 @@ def test_la_base_sqlite_cree_son_dossier(tmp_path):
 
     creer_moteur(f"sqlite:///{tmp_path}/nouveau/sous/dossier/bidoc.db")
     assert (tmp_path / "nouveau" / "sous" / "dossier").is_dir()
+
+
+def test_les_traitements_interrompus_sont_marques_en_echec_au_demarrage(tmp_path):
+    from api.pipeline import (
+        MESSAGE_INTERROMPU,
+        creer_document_en_cours,
+        marquer_traitements_interrompus,
+    )
+
+    moteur = creer_moteur(f"sqlite:///{tmp_path}/redemarrage.db")
+    initialiser_base(moteur)
+    fabrique = creer_fabrique_session(moteur)
+    with fabrique() as session:
+        en_cours = creer_document_en_cours(session, "a.pdf", "pdf")
+        termine = creer_document_en_cours(session, "b.pdf", "pdf")
+        termine.statut = module_api.StatutDocument.TERMINE
+        session.commit()
+
+        assert marquer_traitements_interrompus(session) == 1
+        session.refresh(en_cours)
+        session.refresh(termine)
+        assert en_cours.statut == module_api.StatutDocument.ECHEC
+        assert en_cours.message_erreur == MESSAGE_INTERROMPU
+        assert termine.statut == module_api.StatutDocument.TERMINE
+        assert marquer_traitements_interrompus(session) == 0

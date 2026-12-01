@@ -123,6 +123,7 @@ dépendances (Tesseract, PostgreSQL, API Groq), pas seulement des simulations.
 | X4 ✅ | Assistant IA : question en langage naturel → plan JSON validé → calcul local | [api/assistant.py](api/assistant.py) — `POST /assistant`, 17 tests ; vérifié avec Groq (FR, AR, question hors sujet refusée) |
 | X5 ✅ | Relancer / supprimer une facture, aperçu en images | `POST /documents/{id}/relancer`, `DELETE /documents/{id}`, `GET /documents/{id}/pages/{n}.png` — 7 tests ; correction d'un défaut du cache (une sortie LLM invalide n'est plus rejouée) |
 | X6 ✅ | File d'attente (simultanéité bornée, reprise automatique après dépassement de quota) et intégration continue GitHub Actions | [api/main.py](api/main.py), [.github/workflows/ci.yml](.github/workflows/ci.yml) — 6 tests ; la recette CI a été rejouée dans un conteneur Linux vierge, ce qui a révélé et fait corriger deux défauts de copie neuve (dossier `data/` absent, clé d'API exigée trop tôt) |
+| X7 ✅ | Reprise après redémarrage : les factures restées « en cours » passent en échec au démarrage (relançables) | [api/pipeline.py](api/pipeline.py) — 1 test ; vérifié sur PostgreSQL réel (insertion d'une facture bloquée, redémarrage du conteneur) |
 
 Marge : T34 et T35 étaient les premières tâches à sacrifier en cas de retard — finalement faites, aucun retard constaté.
 
