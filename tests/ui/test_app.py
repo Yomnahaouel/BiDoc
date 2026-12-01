@@ -7,10 +7,10 @@ fichier de test) : les appels réseau sont donc simulés en patchant
 directement `requests.get` / `requests.post` / `requests.patch`, pas les
 fonctions de `ui.app`, qui ne seraient pas vues par le script sandboxé.
 
-Les trois onglets (`st.tabs`) exécutent tous leur contenu à chaque script
-run, qu'ils soient visuellement actifs ou non : toute simulation de
-`requests.get` doit donc répondre à `/documents` (historique) et à
-`/statistiques` (tableau de bord), pas seulement à l'URL testée.
+Navigation par page unique (barre latérale, `st.radio`) : contrairement à
+`st.tabs` (où tout le contenu des onglets s'exécute à chaque run), seule la
+page sélectionnée s'exécute ici. `_aller_a_la_page()` bascule la page avant
+de vérifier son contenu.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from types import SimpleNamespace
 import requests
 from streamlit.testing.v1 import AppTest
 
-from ui.app import est_sous_le_seuil, valeur_a_afficher
+from ui.app import PAGE_HISTORIQUE, PAGE_TABLEAU_DE_BORD, est_sous_le_seuil, valeur_a_afficher
 
 # Chemin absolu : AppTest.from_file() résout un chemin relatif par rapport
 # au fichier appelant, pas à la racine du projet / au répertoire courant.
@@ -49,9 +49,7 @@ def _reponse_factice(donnees, statut_code: int = 200):
 
 def _routeur_get(reponses_par_suffixe: dict[str, object]):
     """Construit un faux `requests.get` : répond selon le suffixe de l'URL
-    demandée, avec l'historique, les statistiques et un export vides par
-    défaut (tous appelés, un onglet par onglet, à chaque run — l'export est
-    un bouton de téléchargement, qui prépare ses données à chaque run)."""
+    demandée, avec l'historique et les statistiques vides par défaut."""
     base: dict[str, object] = {
         "/documents": HISTORIQUE_VIDE,
         "/statistiques": STATISTIQUES_VIDES,
@@ -68,6 +66,11 @@ def _routeur_get(reponses_par_suffixe: dict[str, object]):
         raise AssertionError(f"URL inattendue : {url}")
 
     return faux_get
+
+
+def _aller_a_la_page(at: AppTest, page: str) -> AppTest:
+    at.sidebar.radio[0].set_value(page).run()
+    return at
 
 
 def test_est_sous_le_seuil():
@@ -93,25 +96,157 @@ def test_page_se_charge_sans_erreur(monkeypatch):
     at.run()
 
     assert not at.exception
-    assert at.title[0].value == "BiDoc — Extraction de factures bilingues FR/AR"
+    # Page par défaut : « Nouveau document ».
+    titres = [h.value for h in at.header]
+    assert "Envoyer une facture" in titres
 
 
-def test_onglet_historique_affiche_le_total(monkeypatch):
+def test_navigation_sidebar_propose_les_trois_pages(monkeypatch):
+    monkeypatch.setattr(requests, "get", _routeur_get({}))
+
+    at = AppTest.from_file(CHEMIN_APP)
+    at.run()
+
+    assert not at.exception
+    options = at.sidebar.radio[0].options
+    assert len(options) == 3
+
+
+def test_historique_affiche_le_total(monkeypatch):
     historique = {
         "total": 2,
         "documents": [
-            {"id": "a", "nom_fichier": "f1.pdf", "statut": "termine", "langue": "fr", "necessite_relecture": False},
-            {"id": "b", "nom_fichier": "f2.pdf", "statut": "termine", "langue": "ar", "necessite_relecture": True},
+            {
+                "id": "a",
+                "nom_fichier": "f1.pdf",
+                "statut": "termine",
+                "langue": "fr",
+                "necessite_relecture": False,
+                "cree_le": "2026-01-01T10:00:00",
+                "methode_lecture": "texte_direct",
+                "duree_traitement_ms": 1000,
+            },
+            {
+                "id": "b",
+                "nom_fichier": "f2.pdf",
+                "statut": "termine",
+                "langue": "ar",
+                "necessite_relecture": True,
+                "cree_le": "2026-01-02T11:00:00",
+                "methode_lecture": "ocr",
+                "duree_traitement_ms": 2000,
+            },
         ],
     }
     monkeypatch.setattr(requests, "get", _routeur_get({"/documents": historique}))
 
     at = AppTest.from_file(CHEMIN_APP)
     at.run()
+    _aller_a_la_page(at, PAGE_HISTORIQUE)
 
     assert not at.exception
     textes_caption = [c.value for c in at.caption]
     assert any("2 document" in t for t in textes_caption)
+    # Le tableau affiche bien les deux factures (une ligne par document).
+    assert len(at.dataframe) == 1
+    assert len(at.dataframe[0].value) == 2
+
+
+def test_historique_distingue_deux_factures_de_meme_nom(monkeypatch):
+    """Régression : deux factures portant le même nom de fichier (fréquent
+    en pratique — tout le monde reçoit "facture.pdf" par email) doivent
+    apparaître comme deux choix distincts dans le menu « Ouvrir une
+    facture », pas fusionner en un seul (la clé du menu doit être
+    l'identifiant, pas un libellé qui peut coïncider)."""
+    historique = {
+        "total": 2,
+        "documents": [
+            {
+                "id": "id-ancienne",
+                "nom_fichier": "facture.pdf",
+                "statut": "termine",
+                "langue": "fr",
+                "necessite_relecture": False,
+                "cree_le": "2026-01-01T10:00:00",
+                "methode_lecture": "texte_direct",
+                "duree_traitement_ms": 1000,
+            },
+            {
+                "id": "id-recente",
+                "nom_fichier": "facture.pdf",
+                "statut": "termine",
+                "langue": "fr",
+                "necessite_relecture": False,
+                "cree_le": "2026-01-02T11:00:00",
+                "methode_lecture": "texte_direct",
+                "duree_traitement_ms": 1000,
+            },
+        ],
+    }
+    monkeypatch.setattr(requests, "get", _routeur_get({"/documents": historique}))
+
+    at = AppTest.from_file(CHEMIN_APP)
+    at.run()
+    _aller_a_la_page(at, PAGE_HISTORIQUE)
+
+    assert not at.exception
+    selection_ouverture = next(s for s in at.selectbox if s.label == "Ouvrir une facture")
+    options = selection_ouverture.options
+    assert len(options) == 3  # "—" + les deux factures, bien distinctes
+    assert len(set(options)) == 3
+
+
+def test_ouvrir_une_facture_depuis_lhistorique_ne_plante_pas(monkeypatch):
+    """Régression : cliquer sur « Ouvrir cette facture » levait
+    StreamlitWidgetAlreadyInstantiatedError (la clé "page", liée au widget
+    de navigation déjà instancié plus tôt dans le run, était modifiée
+    directement au lieu de passer par une clé d'attente)."""
+    document = {
+        "id": "doc-1",
+        "nom_fichier": "f.pdf",
+        "statut": "termine",
+        "langue": "fr",
+        "methode_lecture": "texte_direct",
+        "confiance_ocr": None,
+        "necessite_relecture": False,
+        "duree_traitement_ms": 1200,
+        "message_erreur": None,
+        "champs": [],
+    }
+    historique = {
+        "total": 1,
+        "documents": [
+            {
+                "id": "doc-1",
+                "nom_fichier": "f.pdf",
+                "statut": "termine",
+                "langue": "fr",
+                "necessite_relecture": False,
+                "cree_le": "2026-01-01T10:00:00",
+                "methode_lecture": "texte_direct",
+                "duree_traitement_ms": 1000,
+            }
+        ],
+    }
+    monkeypatch.setattr(
+        requests, "get", _routeur_get({"/documents": historique, "/documents/doc-1": document})
+    )
+
+    at = AppTest.from_file(CHEMIN_APP)
+    at.run()
+    _aller_a_la_page(at, PAGE_HISTORIQUE)
+    assert not at.exception
+
+    selection_ouverture = next(s for s in at.selectbox if s.label == "Ouvrir une facture")
+    selection_ouverture.set_value("doc-1").run()
+    assert not at.exception
+
+    bouton_ouvrir = next(b for b in at.button if b.label == "Ouvrir cette facture")
+    bouton_ouvrir.click().run()
+
+    assert not at.exception  # avant le correctif : StreamlitWidgetAlreadyInstantiatedError
+    # Bascule effectivement sur la page « Nouveau document », document chargé.
+    assert any(h.value == "Envoyer une facture" for h in at.header)
 
 
 def test_consulter_document_affiche_les_champs(monkeypatch):
@@ -138,8 +273,9 @@ def test_consulter_document_affiche_les_champs(monkeypatch):
 
     assert not at.exception
     titres_expander = [e.label for e in at.expander]
-    assert any("numero_facture" in t for t in titres_expander)
-    assert any("fournisseur_nom" in t for t in titres_expander)
+    # Libellés métier, pas les noms techniques des champs.
+    assert any("N° de facture" in t for t in titres_expander)
+    assert any("Fournisseur" in t for t in titres_expander)
 
 
 def test_document_introuvable_affiche_une_erreur(monkeypatch):
@@ -155,6 +291,30 @@ def test_document_introuvable_affiche_une_erreur(monkeypatch):
     assert any("introuvable" in e.value.lower() for e in at.error)
 
 
+def test_document_en_cours_propose_dactualiser(monkeypatch):
+    document = {
+        "id": "doc-2",
+        "nom_fichier": "f.pdf",
+        "statut": "en_cours",
+        "langue": None,
+        "methode_lecture": None,
+        "confiance_ocr": None,
+        "necessite_relecture": False,
+        "duree_traitement_ms": None,
+        "message_erreur": None,
+        "champs": [],
+    }
+    monkeypatch.setattr(requests, "get", _routeur_get({"/documents/doc-2": document}))
+
+    at = AppTest.from_file(CHEMIN_APP)
+    at.run()
+    at.text_input[0].input("doc-2").run()
+
+    assert not at.exception
+    labels_boutons = [b.label for b in at.button]
+    assert any("Actualiser" in label for label in labels_boutons)
+
+
 def test_tableau_de_bord_affiche_les_metriques(monkeypatch):
     stats = {
         "volume_total": 10,
@@ -168,17 +328,19 @@ def test_tableau_de_bord_affiche_les_metriques(monkeypatch):
 
     at = AppTest.from_file(CHEMIN_APP)
     at.run()
+    _aller_a_la_page(at, PAGE_TABLEAU_DE_BORD)
 
     assert not at.exception
     valeurs_metriques = [m.value for m in at.metric]
     assert "10" in valeurs_metriques
 
 
-def test_onglet_historique_a_les_boutons_dexport(monkeypatch):
+def test_historique_a_les_boutons_dexport(monkeypatch):
     monkeypatch.setattr(requests, "get", _routeur_get({}))
 
     at = AppTest.from_file(CHEMIN_APP)
     at.run()
+    _aller_a_la_page(at, PAGE_HISTORIQUE)
 
     assert not at.exception
     labels_boutons = [b.label for b in at.button if hasattr(b, "label")]
@@ -193,5 +355,6 @@ def test_tableau_de_bord_vide_sans_erreur(monkeypatch):
 
     at = AppTest.from_file(CHEMIN_APP)
     at.run()
+    _aller_a_la_page(at, PAGE_TABLEAU_DE_BORD)
 
     assert not at.exception
