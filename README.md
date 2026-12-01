@@ -1,5 +1,7 @@
 # BiDoc — Extraction d'informations sur factures bilingues FR/AR
 
+[![CI](https://github.com/Yomnahaouel/BiDoc/actions/workflows/ci.yml/badge.svg)](https://github.com/Yomnahaouel/BiDoc/actions/workflows/ci.yml)
+
 Pipeline qui extrait des informations structurées de factures en français et en arabe,
 les valide avec un score de confiance par champ, et les expose via une API REST et une
 interface de relecture.
