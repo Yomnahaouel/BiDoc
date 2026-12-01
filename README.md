@@ -159,6 +159,7 @@ les fonctions pures sont testées avec `node --test web/js/util.test.mjs`.
 - **Relecture** : la facture d'origine à côté des champs extraits, champs modifiables, lignes de
   produits en tableau éditable.
 - **Gestion** : relancer la lecture d'une facture (après un échec, par exemple) ou la supprimer ; l'aperçu de la facture d'origine est rendu en images (page par page), sans dépendre du lecteur PDF du navigateur.
+- **Gros lots** : au plus `TRAITEMENTS_SIMULTANES` factures sont lues en même temps ; si le quota du service d'IA est atteint, la facture reste « en cours » et sa lecture est retentée automatiquement (3 fois).
 - **Validation** : « Valider cette facture » (signée du nom saisi dans la barre latérale), annulable ;
   filtre « Validées » dans la liste des factures.
 - **Analyses** : onglet *Activité* (totaux par devise, montant par mois, principaux fournisseurs

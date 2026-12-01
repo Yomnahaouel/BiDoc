@@ -12,6 +12,9 @@ from __future__ import annotations
 import datetime
 import io
 import json
+import os
+import threading
+import time
 from collections.abc import Generator
 from pathlib import Path
 from typing import Any
@@ -79,8 +82,18 @@ def dependance_session(
         session.close()
 
 
+class _ClientParesseux(ClientLLM):
+    """Ne construit le vrai client LLM qu'au premier appel : une requête qui
+    n'a pas besoin de l'IA (lot vide, format refusé…) ne dépend pas de la
+    clé d'API, et une clé absente donne un échec explicite sur la facture
+    concernée plutôt qu'une erreur serveur."""
+
+    def generer(self, prompt: str) -> str:
+        return obtenir_client().generer(prompt)
+
+
 def dependance_client() -> ClientLLM:
-    return obtenir_client()
+    return _ClientParesseux()
 
 
 def dependance_cache() -> CacheLLM:
@@ -237,15 +250,40 @@ def _document_vers_resume(document: Document) -> DocumentResumeReponse:
     )
 
 
+# File d'attente : au plus N factures sont traitées en même temps (les autres
+# attendent leur tour) et un échec dû au quota du service d'IA est retenté
+# automatiquement après une pause, au lieu de laisser la facture en échec.
+TRAITEMENTS_SIMULTANES = max(1, int(os.environ.get("TRAITEMENTS_SIMULTANES", "2")))
+ATTENTES_QUOTA_SECONDES = (20.0, 45.0, 70.0)
+_PLACES_DE_TRAITEMENT = threading.BoundedSemaphore(TRAITEMENTS_SIMULTANES)
+
+
+def _echec_de_quota(document: Document) -> bool:
+    return document.statut == StatutDocument.ECHEC and (document.message_erreur or "").startswith("Quota")
+
+
 def _traiter_en_arriere_plan(
     fabrique: sessionmaker[Session], identifiant_public: str, chemin: Path, client: ClientLLM, cache: CacheLLM
 ) -> None:
-    session = fabrique()
-    try:
-        document = session.query(Document).filter_by(identifiant_public=identifiant_public).one()
-        traiter_document(document, chemin, session, client, cache)
-    finally:
-        session.close()
+    for tentative in range(len(ATTENTES_QUOTA_SECONDES) + 1):
+        with _PLACES_DE_TRAITEMENT:
+            session = fabrique()
+            try:
+                document = session.query(Document).filter_by(identifiant_public=identifiant_public).first()
+                if document is None:  # supprimée entre-temps
+                    return
+                traiter_document(document, chemin, session, client, cache)
+                if not _echec_de_quota(document) or tentative == len(ATTENTES_QUOTA_SECONDES):
+                    return
+                # Quota atteint : la facture reste « en cours » pendant la pause.
+                document.champs.clear()
+                document.evenements.clear()
+                document.statut = StatutDocument.EN_COURS
+                document.message_erreur = None
+                session.commit()
+            finally:
+                session.close()
+        time.sleep(ATTENTES_QUOTA_SECONDES[tentative])
 
 
 # --- Routes ---

@@ -7,6 +7,7 @@ SQLite en développement (valeur par défaut), PostgreSQL en conteneur
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 from sqlalchemy import Engine, create_engine, inspect, text
 from sqlalchemy.orm import Session, sessionmaker
@@ -27,6 +28,10 @@ def creer_moteur(url: str | None = None) -> Engine:
     # peut traiter une requête sur un thread différent de celui qui a ouvert
     # la session (cf. T25).
     connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
+    if url.startswith("sqlite:///") and ":memory:" not in url:
+        # Une copie neuve du dépôt n'a pas le dossier data/ (non versionné) :
+        # sans lui, SQLite ne peut pas créer son fichier.
+        Path(url.removeprefix("sqlite:///")).parent.mkdir(parents=True, exist_ok=True)
     return create_engine(url, connect_args=connect_args)
 
 
