@@ -95,12 +95,34 @@ def _bloc_exemple(texte: str, resultat_json: dict) -> str:
     return f"Texte source :\n{texte}\n\nJSON attendu :\n{json.dumps(resultat_json, ensure_ascii=False)}"
 
 
-def construire_prompt(texte_document: str) -> str:
+CONSIGNE_VERIFICATION = (
+    "Vérification indépendante : relis le texte source avec attention et extrais chaque champ "
+    "uniquement d'après ce qui y est écrit. Recopie les noms propres (fournisseur, client) "
+    "exactement tels qu'ils apparaissent, sans les reformuler ni les compléter."
+)
+
+
+def construire_prompt(texte_document: str, verification: bool = False) -> str:
     """Assemble le prompt complet : instructions, schéma, deux exemples
-    (français puis arabe), et le texte du document à traiter."""
+    (français puis arabe), et le texte du document à traiter.
+
+    `verification=True` produit une formulation volontairement différente
+    (exemples dans l'ordre inverse, consigne de recopie stricte) : elle sert
+    à la seconde extraction indépendante (extraction/verification.py). Un
+    prompt différent est aussi une autre clé de cache, donc un vrai second
+    appel plutôt que la même réponse relue."""
     instructions = INSTRUCTIONS.format(description_champs=_description_champs())
     exemple_fr = _bloc_exemple(EXEMPLE_FR_TEXTE, EXEMPLE_FR_JSON)
     exemple_ar = _bloc_exemple(EXEMPLE_AR_TEXTE, EXEMPLE_AR_JSON)
+    if verification:
+        return (
+            f"{instructions}\n{CONSIGNE_VERIFICATION}\n\n"
+            f"--- Exemple 1 (arabe) ---\n{exemple_ar}\n\n"
+            f"--- Exemple 2 (français) ---\n{exemple_fr}\n\n"
+            f"--- Document à traiter ---\n"
+            f"Texte source :\n{texte_document}\n\n"
+            f"JSON attendu :"
+        )
     return (
         f"{instructions}\n\n"
         f"--- Exemple 1 (français) ---\n{exemple_fr}\n\n"

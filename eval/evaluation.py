@@ -90,6 +90,9 @@ class ResultatDocument:
     prediction: dict
     texte_source: str | None = None
     confiance: dict[str, float] | None = None
+    # Même chose, avec la vérification croisée (seconde extraction) en plus :
+    # permet de comparer, sur les mêmes prédictions, le score avant et après.
+    confiance_verifiee: dict[str, float] | None = None
 
 
 def evaluer(resultats: list[ResultatDocument], champs: list[str] | None = None) -> pd.DataFrame:

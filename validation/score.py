@@ -31,6 +31,9 @@ PENALITE_CHAMP_ABSENT = 0.50  # appliquée en amont par Pydantic (EF-06), cf. do
 PENALITE_REGLE_ARITHMETIQUE = 0.30
 PENALITE_FORMAT_NON_RECONNU = 0.20
 PENALITE_OCR_FAIBLE = 0.15
+# Deux extractions indépendantes divergent sur ce champ (extraction/verification.py).
+# Assez forte pour faire passer un champ parfait (1.0) sous le seuil de relecture.
+PENALITE_DESACCORD = 0.40
 
 SEUIL_CONFIANCE_OCR_FAIBLE = 0.70
 SEUIL_RELECTURE = 0.80
@@ -40,6 +43,7 @@ def calculer_score_confiance(
     facture: Facture,
     resultats_regles: list[ResultatRegle] | None = None,
     confiance_ocr: float | None = None,
+    champs_en_desaccord: set[str] | None = None,
 ) -> ScoreConfiance:
     """Calcule un score entre 0 et 1 pour chaque champ extrait par le LLM
     (`CHAMPS_EXTRACTION_LLM`), en partant de 1.0 et en appliquant les
@@ -60,6 +64,10 @@ def calculer_score_confiance(
     if confiance_ocr is not None and confiance_ocr < SEUIL_CONFIANCE_OCR_FAIBLE:
         for champ in scores:
             scores[champ] -= PENALITE_OCR_FAIBLE
+
+    for champ in champs_en_desaccord or ():
+        if champ in scores:
+            scores[champ] -= PENALITE_DESACCORD
 
     scores = {champ: max(0.0, valeur) for champ, valeur in scores.items()}
     return ScoreConfiance(valeurs=scores)

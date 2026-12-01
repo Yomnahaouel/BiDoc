@@ -9,6 +9,7 @@ la tâche de fond qui exécute le pipeline (T24) après la réponse HTTP.
 
 from __future__ import annotations
 
+import datetime
 import json
 from collections.abc import Generator
 from pathlib import Path
@@ -16,12 +17,14 @@ from typing import Any
 
 from dotenv import load_dotenv
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Response, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session, sessionmaker
 
 from api.export import construire_dataframe_export, exporter_csv, exporter_excel
 from api.pipeline import creer_document_en_cours, traiter_document
 from api.statistiques import calculer_statistiques
+from api.statistiques_metier import calculer_statistiques_metier
 from extraction.cache import CacheLLM
 from extraction.client_llm import ClientLLM, obtenir_client
 from ingestion.detection import FormatNonSupporte, detecter_type_fichier
@@ -102,6 +105,10 @@ class DocumentReponse(BaseModel):
     necessite_relecture: bool
     duree_traitement_ms: int | None
     message_erreur: str | None
+    type_fichier: str
+    valide: bool
+    valide_le: str | None
+    valide_par: str | None
     champs: list[ChampReponse]
 
 
@@ -118,10 +125,15 @@ class DocumentResumeReponse(BaseModel):
     necessite_relecture: bool
     duree_traitement_ms: int | None
     cree_le: str
+    valide: bool
 
 
 class CorrectionChampRequete(BaseModel):
     valeur: Any
+
+
+class ValidationRequete(BaseModel):
+    valide_par: str = "anonyme"
 
 
 class ElementLotReponse(BaseModel):
@@ -171,6 +183,10 @@ def _document_vers_reponse(document: Document) -> DocumentReponse:
         necessite_relecture=document.necessite_relecture,
         duree_traitement_ms=document.duree_traitement_ms,
         message_erreur=document.message_erreur,
+        type_fichier=document.type_fichier,
+        valide=document.valide_le is not None,
+        valide_le=document.valide_le.isoformat() if document.valide_le else None,
+        valide_par=document.valide_par,
         champs=[_champ_vers_reponse(c) for c in document.champs],
     )
 
@@ -185,6 +201,7 @@ def _document_vers_resume(document: Document) -> DocumentResumeReponse:
         necessite_relecture=document.necessite_relecture,
         duree_traitement_ms=document.duree_traitement_ms,
         cree_le=document.cree_le.isoformat(),
+        valide=document.valide_le is not None,
     )
 
 
@@ -297,6 +314,14 @@ def statistiques(session: Session = Depends(dependance_session)) -> Statistiques
     )
 
 
+@app.get("/statistiques/metier")
+def statistiques_metier(session: Session = Depends(dependance_session)) -> dict[str, Any]:
+    """Indicateurs d'activité : montants facturés, principaux fournisseurs et
+    clients, produits les plus présents (calculés sur les valeurs corrigées
+    quand elles existent)."""
+    return calculer_statistiques_metier(session)
+
+
 @app.get("/documents", response_model=HistoriqueReponse)
 def lister_documents(
     page: int = 1,
@@ -304,6 +329,7 @@ def lister_documents(
     statut: str | None = None,
     langue: str | None = None,
     necessite_relecture: bool | None = None,
+    valide: bool | None = None,
     session: Session = Depends(dependance_session),
 ) -> HistoriqueReponse:
     """EF-12 : historique des traitements, paginé et filtrable par statut,
@@ -322,6 +348,8 @@ def lister_documents(
         requete = requete.filter(Document.langue == langue)
     if necessite_relecture is not None:
         requete = requete.filter(Document.necessite_relecture == necessite_relecture)
+    if valide is not None:
+        requete = requete.filter(Document.valide_le.isnot(None) if valide else Document.valide_le.is_(None))
 
     total = requete.count()
     documents = (
@@ -405,3 +433,54 @@ def corriger_champ(
     session.commit()
     session.refresh(champ)
     return _champ_vers_reponse(champ)
+
+
+TYPES_MIME = {"pdf": "application/pdf", "png": "image/png", "jpeg": "image/jpeg"}
+
+
+@app.get("/documents/{identifiant}/fichier")
+def telecharger_fichier(identifiant: str, session: Session = Depends(dependance_session)) -> FileResponse:
+    """Retourne le fichier d'origine tel qu'il a été envoyé — pour l'afficher
+    à côté des champs extraits pendant la relecture."""
+    document = session.query(Document).filter_by(identifiant_public=identifiant).first()
+    if document is None:
+        raise HTTPException(status_code=404, detail="document introuvable")
+    chemin = DOSSIER_UPLOADS / f"{document.identifiant_public}.{document.type_fichier}"
+    if not chemin.exists():
+        raise HTTPException(status_code=404, detail="fichier d'origine introuvable")
+    return FileResponse(
+        chemin,
+        media_type=TYPES_MIME.get(document.type_fichier, "application/octet-stream"),
+        headers={"Content-Disposition": "inline"},
+    )
+
+
+@app.post("/documents/{identifiant}/validation", response_model=DocumentReponse)
+def valider_document(
+    identifiant: str, requete: ValidationRequete, session: Session = Depends(dependance_session)
+) -> DocumentReponse:
+    """Marque une facture comme relue et validée par un employé. Seule une
+    facture dont le traitement est terminé peut être validée."""
+    document = session.query(Document).filter_by(identifiant_public=identifiant).first()
+    if document is None:
+        raise HTTPException(status_code=404, detail="document introuvable")
+    if document.statut != StatutDocument.TERMINE:
+        raise HTTPException(status_code=409, detail="seule une facture au traitement terminé peut être validée")
+    document.valide_le = datetime.datetime.now(datetime.UTC)
+    document.valide_par = requete.valide_par
+    session.commit()
+    session.refresh(document)
+    return _document_vers_reponse(document)
+
+
+@app.delete("/documents/{identifiant}/validation", response_model=DocumentReponse)
+def annuler_validation(identifiant: str, session: Session = Depends(dependance_session)) -> DocumentReponse:
+    """Annule la validation (par exemple pour reprendre une correction)."""
+    document = session.query(Document).filter_by(identifiant_public=identifiant).first()
+    if document is None:
+        raise HTTPException(status_code=404, detail="document introuvable")
+    document.valide_le = None
+    document.valide_par = None
+    session.commit()
+    session.refresh(document)
+    return _document_vers_reponse(document)

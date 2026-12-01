@@ -132,7 +132,8 @@ def test_evaluer_document_bout_en_bout_reessaie_apres_quota_depasse(tmp_path: Pa
     resultat = evaluer_document_bout_en_bout(client, cache, chemin_pdf, facture, "doc_000")
 
     assert resultat is not None
-    assert client.nombre_appels == 3  # 2 échecs puis succès, dans la limite de 3 tentatives
+    # 2 échecs puis succès (3 appels), + 1 appel pour la seconde extraction de vérification.
+    assert client.nombre_appels == 4
 
 
 def test_evaluer_document_bout_en_bout_abandonne_si_quota_toujours_depasse(tmp_path: Path, monkeypatch):

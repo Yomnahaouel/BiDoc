@@ -46,6 +46,7 @@ def extraire_facture(
     cache: CacheLLM,
     texte_document: str,
     max_relances: int = MAX_RELANCES_PAR_DEFAUT,
+    verification: bool = False,
 ) -> Facture:
     """Extrait une `Facture` à partir du texte d'un document (T13), en
     interrogeant `client` (via `cache`) et en relançant jusqu'à
@@ -54,7 +55,7 @@ def extraire_facture(
     Lève `ErreurExtractionLLM` si, après toutes les tentatives, la sortie
     reste non conforme.
     """
-    prompt_initial = construire_prompt(texte_document)
+    prompt_initial = construire_prompt(texte_document, verification=verification)
     derniere_sortie = ""
     derniere_erreur = ""
 

@@ -19,7 +19,10 @@ SEUILS_PAR_DEFAUT = (0.50, 0.60, 0.70, 0.75, 0.80, 0.85, 0.90, 0.95)
 
 
 def precision_rappel_seuil(
-    resultats: list[ResultatDocument], seuil: float, champs: list[str] | None = None
+    resultats: list[ResultatDocument],
+    seuil: float,
+    champs: list[str] | None = None,
+    source: str = "confiance",
 ) -> tuple[float, float]:
     """Précision et rappel du drapeau « confiance < seuil » pour détecter un
     champ réellement incorrect, sur l'ensemble des mesures disponibles
@@ -30,11 +33,12 @@ def precision_rappel_seuil(
     vrais_positifs = faux_positifs = faux_negatifs = 0
 
     for resultat in resultats:
-        if resultat.confiance is None:
+        confiances = getattr(resultat, source)
+        if confiances is None:
             continue
         comparaison = comparer_document(resultat.verite, resultat.prediction, champs)
         for champ in champs:
-            confiance = resultat.confiance.get(champ)
+            confiance = confiances.get(champ)
             if confiance is None:
                 continue
             est_signale = confiance < seuil
@@ -52,13 +56,16 @@ def precision_rappel_seuil(
 
 
 def balayer_seuils(
-    resultats: list[ResultatDocument], seuils: tuple[float, ...] = SEUILS_PAR_DEFAUT, champs: list[str] | None = None
+    resultats: list[ResultatDocument],
+    seuils: tuple[float, ...] = SEUILS_PAR_DEFAUT,
+    champs: list[str] | None = None,
+    source: str = "confiance",
 ) -> pd.DataFrame:
     """Précision, rappel et F1 pour chaque seuil candidat — une ligne par
     seuil, pour choisir celui qui convient le mieux au compromis souhaité."""
     lignes = []
     for seuil in seuils:
-        precision, rappel = precision_rappel_seuil(resultats, seuil, champs)
+        precision, rappel = precision_rappel_seuil(resultats, seuil, champs, source)
         f1 = (
             2 * precision * rappel / (precision + rappel)
             if not (math.isnan(precision) or math.isnan(rappel)) and (precision + rappel) > 0

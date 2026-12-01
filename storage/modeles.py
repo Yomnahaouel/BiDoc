@@ -61,6 +61,11 @@ class Document(Base):
     statut: Mapped[StatutDocument] = mapped_column(SAEnum(StatutDocument), default=StatutDocument.EN_COURS)
     message_erreur: Mapped[str | None] = mapped_column(default=None)
     cree_le: Mapped[datetime.datetime] = mapped_column(default=_maintenant)
+    # Validation humaine : une facture relue et approuvée par un employé.
+    # Distinct du statut technique (termine/echec) : une facture "terminée"
+    # par le pipeline n'est pas pour autant vérifiée par quelqu'un.
+    valide_le: Mapped[datetime.datetime | None] = mapped_column(default=None)
+    valide_par: Mapped[str | None] = mapped_column(default=None)
 
     champs: Mapped[list[Champ]] = relationship(back_populates="document", cascade="all, delete-orphan")
     evenements: Mapped[list[EvenementJournal]] = relationship(back_populates="document", cascade="all, delete-orphan")

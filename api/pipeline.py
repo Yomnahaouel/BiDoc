@@ -10,6 +10,7 @@ Appelé par l'API (T25) en tâche de fond.
 from __future__ import annotations
 
 import json
+import os
 import time
 import uuid
 from pathlib import Path
@@ -18,10 +19,19 @@ from extraction.cache import CacheLLM
 from extraction.client_llm import ClientLLM
 from extraction.extracteur import ErreurExtractionLLM, extraire_facture
 from extraction.schema import CHAMPS_EXTRACTION_LLM
+from extraction.verification import verifier_extraction
 from ingestion.lecteur import lire_document
 from storage.modeles import Champ, Document, EvenementJournal, NiveauJournal, StatutDocument
 from validation.regles import executer_toutes_les_regles, regles_echouees
 from validation.score import calculer_score_confiance, necessite_relecture
+
+
+def verification_croisee_activee() -> bool:
+    """Active la seconde extraction indépendante (extraction/verification.py).
+    Activée par défaut : c'est elle qui permet de signaler les champs textuels
+    douteux. Coût : un second appel LLM par document — à désactiver
+    (`VERIFICATION_CROISEE=false`) sur une offre gratuite très limitée en débit."""
+    return os.environ.get("VERIFICATION_CROISEE", "true").strip().lower() not in ("0", "false", "non", "no")
 
 
 def _serialiser_valeur(valeur_json: object) -> str:
@@ -82,7 +92,19 @@ def traiter_document(document: Document, chemin_fichier: Path, session, client: 
             if not resultat.reussie:
                 journaliser("validation", NiveauJournal.AVERTISSEMENT, f"règle en échec : {resultat.identifiant}")
 
-        score = calculer_score_confiance(facture, resultats_regles, resultat_lecture.confiance_ocr)
+        desaccords = None
+        if verification_croisee_activee():
+            desaccords = verifier_extraction(client, cache, resultat_lecture.texte, facture)
+            if desaccords is None:
+                journaliser("verification", NiveauJournal.AVERTISSEMENT, "vérification croisée indisponible")
+            elif desaccords:
+                journaliser("verification", NiveauJournal.AVERTISSEMENT, f"champs en désaccord : {', '.join(sorted(desaccords))}")
+            else:
+                journaliser("verification", NiveauJournal.INFO, "les deux extractions concordent")
+
+        score = calculer_score_confiance(
+            facture, resultats_regles, resultat_lecture.confiance_ocr, champs_en_desaccord=desaccords
+        )
         facture.confiance = score
         facture.regles_echouees = regles_echouees(facture)
         facture.necessite_relecture = necessite_relecture(score)

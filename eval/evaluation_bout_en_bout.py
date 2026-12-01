@@ -39,6 +39,7 @@ from extraction.cache import CacheLLM
 from extraction.client_llm import ClientLLM, ErreurLLM, ErreurQuotaLLM, obtenir_client
 from extraction.extracteur import ErreurExtractionLLM, extraire_facture
 from extraction.schema import Facture
+from extraction.verification import verifier_extraction
 from ingestion.lecteur import lire_document
 from validation.regles import executer_toutes_les_regles
 from validation.score import calculer_score_confiance
@@ -85,6 +86,15 @@ def evaluer_document_bout_en_bout(
     resultats_regles = executer_toutes_les_regles(facture_extraite)
     score = calculer_score_confiance(facture_extraite, resultats_regles, resultat_lecture.confiance_ocr)
 
+    desaccords = verifier_extraction(client, cache, resultat_lecture.texte, facture_extraite)
+    score_verifie = (
+        calculer_score_confiance(
+            facture_extraite, resultats_regles, resultat_lecture.confiance_ocr, champs_en_desaccord=desaccords
+        )
+        if desaccords is not None
+        else None
+    )
+
     return ResultatDocument(
         identifiant=identifiant,
         langue=verite.langue.value,
@@ -93,6 +103,7 @@ def evaluer_document_bout_en_bout(
         prediction=facture_extraite.model_dump(mode="json"),
         texte_source=resultat_lecture.texte,
         confiance=score.valeurs,
+        confiance_verifiee=score_verifie.valeurs if score_verifie else None,
     )
 
 
