@@ -21,7 +21,15 @@ from types import SimpleNamespace
 import requests
 from streamlit.testing.v1 import AppTest
 
-from ui.app import PAGE_HISTORIQUE, PAGE_TABLEAU_DE_BORD, est_sous_le_seuil, valeur_a_afficher
+from ui.app import (
+    PAGE_HISTORIQUE,
+    PAGE_TABLEAU_DE_BORD,
+    est_sous_le_seuil,
+    lignes_vers_tableau,
+    rendre_apercu,
+    tableau_vers_lignes,
+    valeur_a_afficher,
+)
 
 # Chemin absolu : AppTest.from_file() résout un chemin relatif par rapport
 # au fichier appelant, pas à la racine du projet / au répertoire courant.
@@ -35,6 +43,16 @@ STATISTIQUES_VIDES = {
     "taux_relecture_par_langue": {},
     "confiance_moyenne_par_champ": {},
     "taux_reussite_par_champ": {},
+}
+
+
+STATISTIQUES_METIER_VIDES = {
+    "nombre_factures": 0,
+    "totaux_par_devise": {},
+    "montant_par_mois": [],
+    "top_fournisseurs": [],
+    "top_clients": [],
+    "top_produits": [],
 }
 
 
@@ -54,6 +72,8 @@ def _routeur_get(reponses_par_suffixe: dict[str, object]):
         "/documents": HISTORIQUE_VIDE,
         "/statistiques": STATISTIQUES_VIDES,
         "/documents/export": b"id,nom_fichier\n",
+        "/statistiques/metier": STATISTIQUES_METIER_VIDES,
+        "/fichier": b"",  # aperçu indisponible : n'empêche pas la relecture
     }
     base.update(reponses_par_suffixe)
 
@@ -245,6 +265,10 @@ def test_ouvrir_une_facture_depuis_lhistorique_ne_plante_pas(monkeypatch):
         "necessite_relecture": False,
         "duree_traitement_ms": 1200,
         "message_erreur": None,
+        "type_fichier": "pdf",
+        "valide": False,
+        "valide_le": None,
+        "valide_par": None,
         "champs": [],
     }
     historique = {
@@ -294,6 +318,10 @@ def test_consulter_document_affiche_les_champs(monkeypatch):
         "necessite_relecture": False,
         "duree_traitement_ms": 1200,
         "message_erreur": None,
+        "type_fichier": "pdf",
+        "valide": False,
+        "valide_le": None,
+        "valide_par": None,
         "champs": [
             {"nom": "numero_facture", "valeur": "FAC-001", "confiance": 0.95, "valeur_corrigee": None},
             {"nom": "fournisseur_nom", "valeur": "Société X", "confiance": 0.50, "valeur_corrigee": None},
@@ -306,10 +334,11 @@ def test_consulter_document_affiche_les_champs(monkeypatch):
     at.text_input[0].input("doc-1").run()
 
     assert not at.exception
-    titres_expander = [e.label for e in at.expander]
+    libelles = [t.label for t in at.text_input]
     # Libellés métier, pas les noms techniques des champs.
-    assert any("N° de facture" in t for t in titres_expander)
-    assert any("Fournisseur" in t for t in titres_expander)
+    assert any("N° de facture" in t for t in libelles)
+    assert any("Fournisseur" in t for t in libelles)
+    assert not any("numero_facture" in t for t in libelles)
 
 
 def test_document_introuvable_affiche_une_erreur(monkeypatch):
@@ -336,6 +365,10 @@ def test_document_en_cours_propose_dactualiser(monkeypatch):
         "necessite_relecture": False,
         "duree_traitement_ms": None,
         "message_erreur": None,
+        "type_fichier": "pdf",
+        "valide": False,
+        "valide_le": None,
+        "valide_par": None,
         "champs": [],
     }
     monkeypatch.setattr(requests, "get", _routeur_get({"/documents/doc-2": document}))
@@ -392,3 +425,159 @@ def test_tableau_de_bord_vide_sans_erreur(monkeypatch):
     _aller_a_la_page(at, PAGE_TABLEAU_DE_BORD)
 
     assert not at.exception
+
+
+def _document_termine(**overrides):
+    document = {
+        "id": "doc-9", "nom_fichier": "f.pdf", "statut": "termine", "langue": "fr",
+        "methode_lecture": "texte_direct", "confiance_ocr": None, "necessite_relecture": False,
+        "duree_traitement_ms": 1000, "message_erreur": None, "type_fichier": "pdf",
+        "valide": False, "valide_le": None, "valide_par": None,
+        "champs": [
+            {"nom": "numero_facture", "valeur": "FAC-9", "confiance": 1.0, "valeur_corrigee": None},
+            {"nom": "fournisseur_nom", "valeur": "Alpha", "confiance": 0.6, "valeur_corrigee": None},
+            {"nom": "lignes", "valeur": [
+                {"designation": "Ciment", "quantite": "2", "prix_unitaire": "50", "montant": "100"}],
+             "confiance": 1.0, "valeur_corrigee": None},
+        ],
+    }
+    document.update(overrides)
+    return document
+
+
+def test_facture_non_validee_propose_de_valider(monkeypatch):
+    monkeypatch.setattr(requests, "get", _routeur_get({"/documents/doc-9": _document_termine()}))
+    at = AppTest.from_file(CHEMIN_APP)
+    at.run()
+    at.text_input[0].input("doc-9").run()
+
+    assert not at.exception
+    assert any("Valider cette facture" in b.label for b in at.button)
+
+
+def test_facture_validee_affiche_qui_et_quand(monkeypatch):
+    doc = _document_termine(valide=True, valide_le="2026-02-03T10:30:00+00:00", valide_par="Salma")
+    monkeypatch.setattr(requests, "get", _routeur_get({"/documents/doc-9": doc}))
+    at = AppTest.from_file(CHEMIN_APP)
+    at.run()
+    at.text_input[0].input("doc-9").run()
+
+    assert not at.exception
+    assert any("Salma" in s.value for s in at.success)
+    assert any("Annuler la validation" in b.label for b in at.button)
+
+
+def test_les_champs_sont_modifiables_et_les_lignes_en_tableau(monkeypatch):
+    monkeypatch.setattr(requests, "get", _routeur_get({"/documents/doc-9": _document_termine()}))
+    at = AppTest.from_file(CHEMIN_APP)
+    at.run()
+    at.text_input[0].input("doc-9").run()
+
+    assert not at.exception
+    libelles = [t.label for t in at.text_input]
+    assert any("N° de facture" in label for label in libelles)
+    assert any(label.startswith("🔴") and "Fournisseur" in label for label in libelles)  # 0.6 < seuil
+    assert any(label.startswith("🟢") and "N° de facture" in label for label in libelles)
+    assert any("Enregistrer les lignes" in b.label for b in at.button)
+
+
+def test_lignes_vers_tableau_et_retour():
+    lignes = [{"designation": "Ciment", "quantite": "2", "prix_unitaire": "50", "montant": "100"}]
+    tableau = lignes_vers_tableau(lignes)
+    assert list(tableau.columns) == ["Désignation", "Quantité", "Prix unitaire", "Montant"]
+    assert tableau_vers_lignes(tableau) == lignes
+
+
+def test_tableau_vers_lignes_ignore_les_lignes_vides_et_convertit_en_texte():
+    import pandas as pd
+
+    tableau = pd.DataFrame(
+        [
+            {"Désignation": "Sable", "Quantité": 3, "Prix unitaire": 10.5, "Montant": 31.5},
+            {"Désignation": None, "Quantité": None, "Prix unitaire": None, "Montant": None},
+        ]
+    )
+    assert tableau_vers_lignes(tableau) == [
+        {"designation": "Sable", "quantite": "3", "prix_unitaire": "10.5", "montant": "31.5"}
+    ]
+
+
+def test_lignes_vers_tableau_sans_lignes():
+    assert len(lignes_vers_tableau([])) == 0
+    assert len(lignes_vers_tableau(None)) == 0
+
+
+def test_rendre_apercu_pdf_et_fichier_illisible():
+    import random
+    import tempfile
+
+    from eval.generateur_donnees import generer_facture
+    from eval.rendu_pdf import generer_document
+    from extraction.schema import Langue
+
+    with tempfile.TemporaryDirectory() as tmp:
+        pdf, _ = generer_document(generer_facture(Langue.FR, rng=random.Random(1)), Path(tmp), "x")
+        pages = rendre_apercu(pdf.read_bytes(), "pdf")
+    assert len(pages) == 1
+    assert rendre_apercu(b"pas un pdf", "pdf") == []
+    assert rendre_apercu(b"pas une image", "png") == []
+
+
+def test_tableau_de_bord_activite_affiche_les_totaux_par_devise(monkeypatch):
+    metier = {
+        "nombre_factures": 3,
+        "totaux_par_devise": {"TND": {"ttc": 1500.5, "ht": 1200.0, "tva": 300.5, "nombre": 3}},
+        "montant_par_mois": [{"mois": "2026-01", "devise": "TND", "montant": 1500.5}],
+        "top_fournisseurs": [{"nom": "Alpha", "devise": "TND", "montant": 900.0, "nombre": 2}],
+        "top_clients": [{"nom": "Client X", "devise": "TND", "montant": 900.0, "nombre": 2}],
+        "top_produits": [{"designation": "Ciment", "devise": "TND", "montant": 500.0, "quantite": 10.0, "nombre": 2}],
+    }
+    monkeypatch.setattr(requests, "get", _routeur_get({"/statistiques/metier": metier}))
+    at = AppTest.from_file(CHEMIN_APP)
+    at.run()
+    _aller_a_la_page(at, PAGE_TABLEAU_DE_BORD)
+
+    assert not at.exception
+    valeurs = [m.value for m in at.metric]
+    assert "3" in valeurs
+    assert any("1 500" in v for v in valeurs)  # Total TTC formaté avec espace
+    assert len(at.dataframe) >= 3  # fournisseurs, clients, produits
+
+
+def test_historique_filtre_et_colonne_validation(monkeypatch):
+    historique = {
+        "total": 1,
+        "documents": [{
+            "id": "a", "nom_fichier": "f.pdf", "statut": "termine", "langue": "fr",
+            "necessite_relecture": False, "cree_le": "2026-01-01T10:00:00", "valide": True,
+            "methode_lecture": "texte_direct", "duree_traitement_ms": 1,
+        }],
+    }
+    monkeypatch.setattr(requests, "get", _routeur_get({"/documents": historique}))
+    at = AppTest.from_file(CHEMIN_APP)
+    at.run()
+    _aller_a_la_page(at, PAGE_HISTORIQUE)
+
+    assert not at.exception
+    assert any(s.label == "Filtrer par validation" for s in at.selectbox)
+    assert "Validée" in at.dataframe[0].value.columns
+
+
+def test_recadrer_sur_le_contenu_supprime_les_marges_blanches():
+    from PIL import Image, ImageDraw
+
+    from ui.app import recadrer_sur_le_contenu
+
+    image = Image.new("RGB", (1000, 1400), (255, 255, 255))
+    ImageDraw.Draw(image).rectangle((100, 100, 300, 200), fill=(0, 0, 0))
+    recadree = recadrer_sur_le_contenu(image, marge=10)
+    assert recadree.size == (221, 121)  # rectangle 201x101 (bornes incluses) + marge de 10 de chaque côté
+
+
+def test_recadrer_une_page_blanche_ne_plante_pas():
+    from PIL import Image
+
+    from ui.app import recadrer_sur_le_contenu
+
+    blanche = Image.new("RGB", (100, 100), (255, 255, 255))
+    assert recadrer_sur_le_contenu(blanche).size == (100, 100)

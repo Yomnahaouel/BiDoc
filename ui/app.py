@@ -13,10 +13,12 @@ pour rester testables sans navigateur, via `streamlit.testing.v1.AppTest`.
 
 from __future__ import annotations
 
+import io
 import os
 from typing import Any
 
 import pandas as pd
+import pypdfium2 as pdfium
 import requests
 import streamlit as st
 from dotenv import load_dotenv
@@ -127,6 +129,111 @@ def corriger_champ(url_api: str, identifiant: str, nom_champ: str, valeur: Any) 
     return reponse.json()
 
 
+def telecharger_fichier(url_api: str, identifiant: str) -> bytes | None:
+    """Fichier d'origine d'une facture (pour l'aperçu pendant la relecture)."""
+    reponse = requests.get(f"{url_api}/documents/{identifiant}/fichier")
+    if reponse.status_code == 404:
+        return None
+    reponse.raise_for_status()
+    return reponse.content
+
+
+def valider_document(url_api: str, identifiant: str, valide_par: str) -> dict[str, Any]:
+    reponse = requests.post(f"{url_api}/documents/{identifiant}/validation", json={"valide_par": valide_par})
+    reponse.raise_for_status()
+    return reponse.json()
+
+
+def annuler_validation(url_api: str, identifiant: str) -> dict[str, Any]:
+    reponse = requests.delete(f"{url_api}/documents/{identifiant}/validation")
+    reponse.raise_for_status()
+    return reponse.json()
+
+
+def obtenir_statistiques_metier(url_api: str) -> dict[str, Any]:
+    reponse = requests.get(f"{url_api}/statistiques/metier")
+    reponse.raise_for_status()
+    return reponse.json()
+
+
+def recadrer_sur_le_contenu(image: Any, marge: int = 24) -> Any:
+    """Supprime les grandes marges blanches : une facture occupe souvent le
+    haut d'une page A4 et serait sinon affichée toute petite."""
+    from PIL import Image, ImageChops
+
+    rgb = image.convert("RGB")
+    boite = ImageChops.difference(rgb, Image.new("RGB", rgb.size, (255, 255, 255))).getbbox()
+    if boite is None:
+        return image
+    gauche, haut, droite, bas = boite
+    return image.crop(
+        (max(gauche - marge, 0), max(haut - marge, 0), min(droite + marge, image.width), min(bas + marge, image.height))
+    )
+
+
+def rendre_apercu(contenu: bytes, type_fichier: str, pages_max: int = 3) -> list[Any]:
+    """Images à afficher pour un fichier d'origine : les pages d'un PDF
+    (rastérisées, `pages_max` au plus — hypothèse de travail du projet) ou
+    l'image elle-même. Retourne une liste vide si le fichier est illisible :
+    l'aperçu est un confort, il ne doit jamais empêcher la relecture."""
+    try:
+        if type_fichier == "pdf":
+            document = pdfium.PdfDocument(contenu)
+            try:
+                return [
+                    recadrer_sur_le_contenu(document[i].render(scale=2.2).to_pil())
+                    for i in range(min(len(document), pages_max))
+                ]
+            finally:
+                document.close()
+        from PIL import Image
+
+        return [recadrer_sur_le_contenu(Image.open(io.BytesIO(contenu)))]
+    except Exception:  # noqa: BLE001 — aperçu facultatif, cf. docstring
+        return []
+
+
+COLONNES_LIGNES = {
+    "designation": "Désignation",
+    "quantite": "Quantité",
+    "prix_unitaire": "Prix unitaire",
+    "montant": "Montant",
+}
+
+
+def lignes_vers_tableau(lignes: Any) -> pd.DataFrame:
+    """Lignes de détail (liste de dictionnaires) → tableau éditable."""
+    if not isinstance(lignes, list) or not lignes:
+        return pd.DataFrame(columns=list(COLONNES_LIGNES.values()))
+    return pd.DataFrame(
+        [{libelle: ligne.get(cle) for cle, libelle in COLONNES_LIGNES.items()} for ligne in lignes]
+    )
+
+
+def _nombre_en_texte(valeur: Any) -> str:
+    """pandas fait passer 3 à 3.0 dès qu'une colonne contient un décimal :
+    on rétablit « 3 » pour ne pas écrire de fausses décimales dans la base."""
+    if isinstance(valeur, float) and valeur.is_integer():
+        return str(int(valeur))
+    return str(valeur)
+
+
+def tableau_vers_lignes(tableau: pd.DataFrame) -> list[dict[str, Any]]:
+    """Tableau édité → lignes de détail, au format attendu par l'API. Les
+    lignes entièrement vides (ajoutées puis laissées blanches) sont ignorées."""
+    inverse = {libelle: cle for cle, libelle in COLONNES_LIGNES.items()}
+    lignes = []
+    for _, rangee in tableau.iterrows():
+        ligne = {inverse[c]: (None if pd.isna(v) else v) for c, v in rangee.items() if c in inverse}
+        if all(v is None or v == "" for v in ligne.values()):
+            continue
+        for cle in ("quantite", "prix_unitaire", "montant"):
+            if ligne.get(cle) is not None:
+                ligne[cle] = _nombre_en_texte(ligne[cle])
+        lignes.append(ligne)
+    return lignes
+
+
 def _ouvrir_document(identifiant: str) -> None:
     """Bascule sur la page « Nouveau document » (qui sert aussi à la
     consultation) avec cet identifiant pré-rempli — utilisé par
@@ -175,25 +282,94 @@ def _afficher_document(url_api: str, identifiant: str) -> None:
     else:
         st.success("Tous les champs ont une confiance suffisante : aucune relecture requise.")
 
+    _afficher_validation(url_api, identifiant, document)
+
+    colonne_apercu, colonne_champs = st.columns([5, 6], gap="large")
+    with colonne_apercu:
+        st.markdown("#### Facture d'origine")
+        contenu = telecharger_fichier(url_api, identifiant)
+        pages = rendre_apercu(contenu, document["type_fichier"]) if contenu else []
+        if pages:
+            for page in pages:
+                st.image(page, width="stretch")
+        else:
+            st.caption("Aperçu indisponible pour ce fichier.")
+    with colonne_champs:
+        _afficher_champs(url_api, identifiant, document)
+
+    # Pleine largeur sous l'aperçu et les champs : un tableau à 4 colonnes
+    # est illisible dans la moitié de l'écran.
+    champ_lignes = next((c for c in document["champs"] if c["nom"] == "lignes"), None)
+    if champ_lignes is not None:
+        st.divider()
+        _afficher_lignes(url_api, identifiant, champ_lignes)
+
+
+def _afficher_validation(url_api: str, identifiant: str, document: dict[str, Any]) -> None:
+    if document["valide"]:
+        st.success(
+            f"✅ Facture validée par **{document['valide_par'] or 'anonyme'}** "
+            f"le {document['valide_le'][:16].replace('T', ' ')}."
+        )
+        if st.button("↩️ Annuler la validation", key=f"annuler_{identifiant}"):
+            annuler_validation(url_api, identifiant)
+            st.rerun()
+        return
+    utilisateur = st.session_state.get("utilisateur", "").strip()
+    if st.button("✅ Valider cette facture", type="primary", key=f"valider_{identifiant}"):
+        valider_document(url_api, identifiant, utilisateur or "anonyme")
+        st.rerun()
+    if not utilisateur:
+        st.caption("Astuce : renseignez « Votre nom » dans la barre latérale pour signer vos validations.")
+
+
+def _afficher_champs(url_api: str, identifiant: str, document: dict[str, Any]) -> None:
     st.markdown("#### Champs extraits")
-    for champ in document["champs"]:
-        confiance = champ["confiance"]
-        sous_seuil = est_sous_le_seuil(confiance)
-        pastille = "🔴" if sous_seuil else "🟢"
-        libelle_confiance = f"{confiance:.0%}" if confiance is not None else "—"
-        statut_champ = "à vérifier" if sous_seuil else "OK"
-        with st.expander(f"{pastille} {libelle_champ(champ['nom'])} — {statut_champ} ({libelle_confiance})"):
-            st.write("**Valeur extraite :**", champ["valeur"])
-            if champ["valeur_corrigee"] is not None:
-                st.write("**Valeur corrigée :**", champ["valeur_corrigee"])
-            cle_saisie = f"correction_{identifiant}_{champ['nom']}"
-            nouvelle_valeur = st.text_input(
-                "Corriger cette valeur si elle est fausse", value=str(valeur_a_afficher(champ)), key=cle_saisie
+    st.caption("🔴 à vérifier · 🟢 confiance suffisante. Modifiez ce qui est faux, puis enregistrez.")
+
+    champs = {c["nom"]: c for c in document["champs"] if c["nom"] != "lignes"}
+
+    with st.form(key=f"formulaire_{identifiant}"):
+        saisies: dict[str, str] = {}
+        for nom, champ in champs.items():
+            confiance = champ["confiance"]
+            pastille = "🔴" if est_sous_le_seuil(confiance) else "🟢"
+            courante = valeur_a_afficher(champ)
+            saisies[nom] = st.text_input(
+                f"{pastille} {libelle_champ(nom)}" + (f" — {confiance:.0%}" if confiance is not None else ""),
+                value="" if courante is None else str(courante),
+                key=f"saisie_{identifiant}_{nom}",
             )
-            if st.button("Enregistrer la correction", key=f"bouton_{cle_saisie}"):
-                corriger_champ(url_api, identifiant, champ["nom"], nouvelle_valeur)
-                st.success("Correction enregistrée.")
-                st.rerun()
+        enregistrer = st.form_submit_button("💾 Enregistrer les corrections")
+
+    if enregistrer:
+        modifies = 0
+        for nom, nouvelle in saisies.items():
+            courante = valeur_a_afficher(champs[nom])
+            if nouvelle != ("" if courante is None else str(courante)):
+                corriger_champ(url_api, identifiant, nom, nouvelle if nouvelle != "" else None)
+                modifies += 1
+        if modifies:
+            st.success(f"{modifies} correction(s) enregistrée(s).")
+            st.rerun()
+        else:
+            st.info("Aucune modification à enregistrer.")
+
+
+def _afficher_lignes(url_api: str, identifiant: str, champ: dict[str, Any]) -> None:
+    st.markdown("#### Lignes de détail")
+    st.caption("Produits ou services facturés. Vous pouvez corriger une cellule, ajouter ou supprimer une ligne.")
+    tableau = st.data_editor(
+        lignes_vers_tableau(valeur_a_afficher(champ)),
+        num_rows="dynamic",
+        hide_index=True,
+        width="stretch",
+        key=f"lignes_{identifiant}",
+    )
+    if st.button("💾 Enregistrer les lignes", key=f"bouton_lignes_{identifiant}"):
+        corriger_champ(url_api, identifiant, "lignes", tableau_vers_lignes(tableau))
+        st.success("Lignes enregistrées.")
+        st.rerun()
 
 
 def _page_document(url_api: str) -> None:
@@ -259,6 +435,7 @@ def _tableau_historique(documents: list[dict[str, Any]]) -> pd.DataFrame:
                 "Statut": LIBELLES_STATUT_COURT.get(r["statut"], r["statut"]),
                 "Langue": (r["langue"] or "—").upper(),
                 "À relire": "⚠️ Oui" if r["necessite_relecture"] else "Non",
+                "Validée": "✅ Oui" if r.get("valide") else "—",
                 "Reçu le": r["cree_le"][:16].replace("T", " "),
             }
             for r in documents
@@ -269,15 +446,18 @@ def _tableau_historique(documents: list[dict[str, Any]]) -> pd.DataFrame:
 def _page_historique(url_api: str) -> None:
     st.header("Historique des factures")
 
-    colonne_statut, colonne_relecture = st.columns(2)
+    colonne_statut, colonne_relecture, colonne_validation = st.columns(3)
     filtre_statut = colonne_statut.selectbox("Filtrer par statut", ["(tous)", "en_cours", "termine", "echec"])
     filtre_relecture = colonne_relecture.selectbox("Filtrer par relecture", ["(tous)", "oui", "non"])
+    filtre_validation = colonne_validation.selectbox("Filtrer par validation", ["(toutes)", "validées", "à valider"])
 
     filtres: dict[str, Any] = {}
     if filtre_statut != "(tous)":
         filtres["statut"] = filtre_statut
     if filtre_relecture != "(tous)":
         filtres["necessite_relecture"] = filtre_relecture == "oui"
+    if filtre_validation != "(toutes)":
+        filtres["valide"] = filtre_validation == "validées"
 
     historique = lister_historique(url_api, **filtres)
     documents = historique["documents"]
@@ -323,8 +503,90 @@ def _page_historique(url_api: str) -> None:
     )
 
 
+def _afficher_activite(url_api: str) -> None:
+    """Indicateurs d'activité : ce que la société facture, à qui, quels produits."""
+    stats = obtenir_statistiques_metier(url_api)
+    if stats["nombre_factures"] == 0:
+        st.info("Aucune facture traitée pour le moment : l'activité s'affichera ici.")
+        return
+
+    st.caption(
+        "Calculé sur les factures traitées, avec vos corrections quand il y en a. "
+        "Les montants sont séparés par devise : on n'additionne jamais des TND et des EUR."
+    )
+    for devise, totaux in stats["totaux_par_devise"].items():
+        st.markdown(f"##### Devise : {devise}")
+        # 2 × 2 : un st.metric tronque (« 1 369.… ») les grands nombres dès
+        # que la colonne est étroite, ce qui rendrait le chiffre inutilisable.
+        c1, c2 = st.columns(2)
+        c1.metric("Factures", totaux["nombre"])
+        c2.metric("Total TTC", f"{totaux['ttc']:,.3f}".replace(",", " "))
+        c3, c4 = st.columns(2)
+        c3.metric("Total HT", f"{totaux['ht']:,.3f}".replace(",", " "))
+        c4.metric("TVA", f"{totaux['tva']:,.3f}".replace(",", " "))
+
+    st.divider()
+    st.subheader("Montant facturé par mois")
+    if stats["montant_par_mois"]:
+        mois = pd.DataFrame(stats["montant_par_mois"]).pivot_table(
+            index="mois", columns="devise", values="montant", aggfunc="sum"
+        )
+        st.bar_chart(mois)
+
+    st.divider()
+    st.subheader("Principaux fournisseurs")
+    _tableau_classement(stats["top_fournisseurs"], "nom", "Fournisseur")
+    st.subheader("Principaux clients")
+    _tableau_classement(stats["top_clients"], "nom", "Client")
+
+    st.subheader("Produits les plus présents")
+    if stats["top_produits"]:
+        st.dataframe(
+            pd.DataFrame(
+                [
+                    {
+                        "Produit": p["designation"],
+                        "Quantité": p["quantite"],
+                        "Montant": p["montant"],
+                        "Devise": p["devise"],
+                        "Factures": p["nombre"],
+                    }
+                    for p in stats["top_produits"]
+                ]
+            ),
+            hide_index=True,
+            width="stretch",
+        )
+    else:
+        st.caption("Aucune ligne de produit détectée pour le moment.")
+
+
+def _tableau_classement(lignes: list[dict[str, Any]], cle: str, libelle: str) -> None:
+    if not lignes:
+        st.caption("Aucune donnée pour le moment.")
+        return
+    st.dataframe(
+        pd.DataFrame(
+            [
+                {libelle: x[cle], "Montant TTC": x["montant"], "Devise": x["devise"], "Factures": x["nombre"]}
+                for x in lignes
+            ]
+        ),
+        hide_index=True,
+        width="stretch",
+    )
+
+
 def _page_tableau_de_bord(url_api: str) -> None:
-    st.header("Tableau de bord qualité")
+    st.header("Tableau de bord")
+    onglet_activite, onglet_qualite = st.tabs(["💼 Activité", "🎯 Qualité de l'extraction"])
+    with onglet_activite:
+        _afficher_activite(url_api)
+    with onglet_qualite:
+        _afficher_qualite(url_api)
+
+
+def _afficher_qualite(url_api: str) -> None:
     stats = obtenir_statistiques(url_api)
 
     if stats["volume_total"] == 0:
@@ -376,6 +638,8 @@ def principal() -> None:
         st.caption("Extraction automatique de factures — français & arabe")
         st.divider()
         page = st.radio("Navigation", PAGES, key="page", label_visibility="collapsed")
+        st.divider()
+        st.text_input("Votre nom", key="utilisateur", placeholder="ex. Salma", help="Signe vos validations de factures.")
 
     url_api = construire_url_api()
 
