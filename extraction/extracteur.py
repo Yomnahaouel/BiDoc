@@ -72,6 +72,7 @@ def extraire_facture(
             return Facture(**donnees)
         except (ErreurJSONInvalide, ValidationError) as exc:
             derniere_erreur = str(exc)
+            cache.supprimer(prompt_courant)  # une sortie invalide ne doit pas être rejouée plus tard
 
     raise ErreurExtractionLLM(
         f"Échec de l'extraction après {max_relances} relance(s) (EF-06). "

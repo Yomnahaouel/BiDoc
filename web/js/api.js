@@ -52,6 +52,10 @@ export const api = {
   corriger: (id, nom, valeur) => json(`/documents/${encodeURIComponent(id)}/champs/${nom}`, envoiJson("PATCH", { valeur })),
   valider: (id, par) => json(`/documents/${encodeURIComponent(id)}/validation`, envoiJson("POST", { valide_par: par || "anonyme" })),
   annulerValidation: (id) => json(`/documents/${encodeURIComponent(id)}/validation`, { method: "DELETE" }),
+  pages: (id) => json(`/documents/${encodeURIComponent(id)}/pages`),
+  urlPage: (id, n) => `/documents/${encodeURIComponent(id)}/pages/${n}.png`,
+  relancer: (id) => json(`/documents/${encodeURIComponent(id)}/relancer`, { method: "POST" }),
+  supprimer: (id) => appeler(`/documents/${encodeURIComponent(id)}`, { method: "DELETE" }),
   urlFichier: (id) => `/documents/${encodeURIComponent(id)}/fichier`,
   urlExport: (format, params) => `/documents/export${requete({ format, ...params })}`,
 };

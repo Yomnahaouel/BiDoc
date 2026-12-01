@@ -38,9 +38,7 @@ function groupesHtml(doc) {
 
 function apercuHtml(doc) {
   const url = api.urlFichier(doc.id);
-  const contenu = doc.type_fichier === "pdf"
-    ? `<iframe title="Facture d'origine" src="${url}#view=FitH&toolbar=0"></iframe>`
-    : `<img alt="Facture d'origine" src="${url}">`;
+  const contenu = `<div class="pages" id="pages-apercu"><div class="chargement">Chargement de l'aperçu…</div></div>`;
   return `<div class="card apercu">
     <header><h3>Facture d'origine</h3><a class="btn petit discret" href="${url}" target="_blank" rel="noopener">${icone("telecharger")} Ouvrir</a></header>
     <div class="cadre">${contenu}</div>
@@ -122,6 +120,10 @@ export async function detail(racine, ctx, id) {
     const meta = [doc.nom_fichier, doc.langue ? doc.langue.toUpperCase() : null, LIBELLES_METHODE[doc.methode_lecture],
       doc.duree_traitement_ms ? `${(doc.duree_traitement_ms / 1000).toFixed(1)} s` : null].filter(Boolean).join(" · ");
     let actions = badge(doc);
+    if (doc.statut !== "en_cours") {
+      actions += `<button class="btn discret" id="relancer" title="Relire la facture avec l'IA (remplace les corrections)">${icone("annuler")} Relancer</button>
+        <button class="btn discret" id="supprimer">${icone("corbeille")} Supprimer</button>`;
+    }
     if (doc.statut === "termine") {
       actions += doc.valide
         ? `<button class="btn" id="annuler-validation">${icone("annuler")} Annuler la validation</button>`
@@ -183,8 +185,20 @@ export async function detail(racine, ctx, id) {
     } catch (e) { toast(e.message, "bad"); }
   }
 
+  async function chargerApercu() {
+    const zone = $("#pages-apercu", racine);
+    if (!zone) return;
+    try {
+      const { nombre } = await api.pages(id);
+      zone.innerHTML = Array.from({ length: nombre }, (_, i) => `<img alt="Page ${i + 1}" loading="lazy" src="${api.urlPage(id, i + 1)}">`).join("");
+    } catch (e) {
+      zone.innerHTML = `<div class="chargement">Aperçu indisponible. <a href="${api.urlFichier(id)}" target="_blank" rel="noopener" style="color:#fff;text-decoration:underline">Ouvrir le fichier</a></div>`;
+    }
+  }
+
   function rendre() {
     entete();
+    queueMicrotask(chargerApercu);
     if (doc.statut === "en_cours") {
       racine.innerHTML = `<div class="bandeau info"><div class="spinner"></div><span><b>Traitement en cours…</b> lecture, extraction puis vérification. Cette page se met à jour toute seule.</span></div>
         <div class="relecture">${apercuHtml(doc)}<div class="card"><div class="corps">${squelette(6, 52)}</div></div></div>`;
@@ -247,6 +261,18 @@ export async function detail(racine, ctx, id) {
   const surClicEntete = async (e) => {
     const valider = e.target.closest("#valider");
     const annuler = e.target.closest("#annuler-validation");
+    const relancer = e.target.closest("#relancer");
+    const supprimer = e.target.closest("#supprimer");
+    if (relancer) {
+      if (!confirm("Relancer la lecture ? Les corrections et la validation de cette facture seront remplacées.")) return;
+      try { await api.relancer(id); toast("Lecture relancée"); await recharger(); } catch (err) { toast(err.message, "bad"); }
+      return;
+    }
+    if (supprimer) {
+      if (!confirm("Supprimer définitivement cette facture ? Cette action est irréversible.")) return;
+      try { await api.supprimer(id); toast("Facture supprimée"); location.hash = "#/factures"; } catch (err) { toast(err.message, "bad"); }
+      return;
+    }
     if (!valider && !annuler) return;
     try {
       if (valider) {

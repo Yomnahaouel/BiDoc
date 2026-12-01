@@ -89,3 +89,11 @@ def test_taille_et_vider(tmp_path: Path):
     assert cache.taille() == 2
     cache.vider()
     assert cache.taille() == 0
+
+
+def test_supprimer_oublie_la_reponse(tmp_path):
+    cache = CacheLLM(tmp_path)
+    cache.enregistrer("p", "r")
+    cache.supprimer("p")
+    assert cache.obtenir("p") is None
+    cache.supprimer("p")  # idempotent

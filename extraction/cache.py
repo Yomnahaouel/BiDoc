@@ -41,6 +41,11 @@ class CacheLLM:
         self.dossier.mkdir(parents=True, exist_ok=True)
         self._chemin(self.cle(prompt)).write_text(reponse, encoding="utf-8")
 
+    def supprimer(self, prompt: str) -> None:
+        """Oublie la réponse d'un prompt (utile quand elle s'est révélée inexploitable :
+        la garder rendrait toute nouvelle tentative inutile, elle rejouerait la même erreur)."""
+        self._chemin(self.cle(prompt)).unlink(missing_ok=True)
+
     def taille(self) -> int:
         if not self.dossier.exists():
             return 0

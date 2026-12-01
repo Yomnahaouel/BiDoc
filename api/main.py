@@ -10,11 +10,13 @@ la tâche de fond qui exécute le pipeline (T24) après la réponse HTTP.
 from __future__ import annotations
 
 import datetime
+import io
 import json
 from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 
+import pypdfium2 as pdfium
 from dotenv import load_dotenv
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
@@ -544,6 +546,94 @@ def annuler_validation(identifiant: str, session: Session = Depends(dependance_s
     session.commit()
     session.refresh(document)
     return _document_vers_reponse(document)
+
+
+@app.post("/documents/{identifiant}/relancer", response_model=DocumentEnvoyeReponse, status_code=202)
+def relancer_document(
+    identifiant: str,
+    taches_de_fond: BackgroundTasks,
+    fabrique: sessionmaker[Session] = Depends(dependance_fabrique_session),
+    session: Session = Depends(dependance_session),
+    client: ClientLLM = Depends(dependance_client),
+    cache: CacheLLM = Depends(dependance_cache),
+) -> DocumentEnvoyeReponse:
+    """Relance le traitement d'une facture (par exemple après un échec dû au
+    quota du service d'IA). Les champs extraits et les corrections de la
+    facture sont remplacés par le nouveau résultat."""
+    document = session.query(Document).filter_by(identifiant_public=identifiant).first()
+    if document is None:
+        raise HTTPException(status_code=404, detail="document introuvable")
+    if document.statut == StatutDocument.EN_COURS:
+        raise HTTPException(status_code=409, detail="le traitement de cette facture est déjà en cours")
+    chemin = DOSSIER_UPLOADS / f"{document.identifiant_public}.{document.type_fichier}"
+    if not chemin.exists():
+        raise HTTPException(status_code=404, detail="fichier d'origine introuvable")
+    document.champs.clear()
+    document.evenements.clear()
+    document.statut = StatutDocument.EN_COURS
+    document.message_erreur = None
+    document.valide_le = None
+    document.valide_par = None
+    session.commit()
+    taches_de_fond.add_task(_traiter_en_arriere_plan, fabrique, document.identifiant_public, chemin, client, cache)
+    return DocumentEnvoyeReponse(id=document.identifiant_public, statut=StatutDocument.EN_COURS.value)
+
+
+@app.delete("/documents/{identifiant}", status_code=204)
+def supprimer_document(identifiant: str, session: Session = Depends(dependance_session)) -> Response:
+    """Supprime définitivement une facture (données et fichier d'origine)."""
+    document = session.query(Document).filter_by(identifiant_public=identifiant).first()
+    if document is None:
+        raise HTTPException(status_code=404, detail="document introuvable")
+    if document.statut == StatutDocument.EN_COURS:
+        raise HTTPException(status_code=409, detail="le traitement de cette facture est en cours : réessayez dans un instant")
+    chemin = DOSSIER_UPLOADS / f"{document.identifiant_public}.{document.type_fichier}"
+    session.delete(document)
+    session.commit()
+    chemin.unlink(missing_ok=True)
+    return Response(status_code=204)
+
+
+@app.get("/documents/{identifiant}/pages")
+def nombre_de_pages(identifiant: str, session: Session = Depends(dependance_session)) -> dict[str, int]:
+    """Nombre de pages affichables en image (1 pour une image, n pour un PDF)."""
+    document = session.query(Document).filter_by(identifiant_public=identifiant).first()
+    if document is None:
+        raise HTTPException(status_code=404, detail="document introuvable")
+    if document.type_fichier != "pdf":
+        return {"nombre": 1}
+    chemin = DOSSIER_UPLOADS / f"{document.identifiant_public}.pdf"
+    if not chemin.exists():
+        raise HTTPException(status_code=404, detail="fichier d'origine introuvable")
+    pdf = pdfium.PdfDocument(str(chemin))
+    try:
+        return {"nombre": len(pdf)}
+    finally:
+        pdf.close()
+
+
+@app.get("/documents/{identifiant}/pages/{numero}.png")
+def page_en_image(identifiant: str, numero: int, session: Session = Depends(dependance_session)) -> Response:
+    """Une page de la facture d'origine en PNG : l'aperçu ne dépend ainsi pas
+    du lecteur PDF du navigateur."""
+    document = session.query(Document).filter_by(identifiant_public=identifiant).first()
+    if document is None:
+        raise HTTPException(status_code=404, detail="document introuvable")
+    chemin = DOSSIER_UPLOADS / f"{document.identifiant_public}.{document.type_fichier}"
+    if not chemin.exists():
+        raise HTTPException(status_code=404, detail="fichier d'origine introuvable")
+    if document.type_fichier != "pdf":
+        return FileResponse(chemin, media_type=TYPES_MIME.get(document.type_fichier, "image/png"))
+    pdf = pdfium.PdfDocument(str(chemin))
+    try:
+        if not 1 <= numero <= len(pdf):
+            raise HTTPException(status_code=404, detail="page introuvable")
+        image = pdf[numero - 1].render(scale=150 / 72).to_pil()
+    finally:
+        pdf.close()
+    tampon = io.BytesIO()
+    image.save(tampon, format="PNG")
+    return Response(tampon.getvalue(), media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
 
 
 # --- Site web (interface utilisateur) ---
