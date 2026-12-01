@@ -15,6 +15,9 @@ from typing import Any
 
 import requests
 import streamlit as st
+from dotenv import load_dotenv
+
+load_dotenv()
 
 SEUIL_RELECTURE_AFFICHAGE = float(os.environ.get("CONFIDENCE_THRESHOLD", "0.80"))
 
