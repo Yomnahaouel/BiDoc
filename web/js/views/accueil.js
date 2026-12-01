@@ -21,12 +21,13 @@ export async function accueil(racine, ctx) {
   ctx.entete(nom ? `Bonjour ${nom}` : "Bonjour", "Voici où en sont vos factures.", "");
   racine.innerHTML = `<div class="grille g4">${squelette(4, 110)}</div>`;
 
-  const [stats, metier, aRelire, validees, recentes] = await Promise.all([
+  const [stats, metier, aRelire, validees, recentes, anomalies] = await Promise.all([
     api.statistiques(),
     api.metier(),
     api.liste({ statut: "termine", necessite_relecture: true, valide: false, taille_page: 5 }),
     api.liste({ valide: true, taille_page: 1 }),
     api.liste({ taille_page: 6 }),
+    api.anomalies().catch(() => []),
   ]);
 
   const devises = Object.entries(metier.totaux_par_devise);
@@ -52,6 +53,11 @@ export async function accueil(racine, ctx) {
           <b>Déposez vos factures ici</b>
           <span>ou cliquez pour parcourir · PDF, PNG, JPEG · plusieurs fichiers possibles</span>
         </div>
+        ${anomalies.length ? `<div class="card">
+          <header><h3>Anomalies détectées</h3><span class="tag">${anomalies.length}</span></header>
+          <table class="tableau"><tbody>${anomalies.slice(0, 4).map((a) => `<tr class="lien" data-lien="#/factures/${esc(a.id)}">
+            <td><div class="cellule-nom"><span class="ico">${icone("alerte")}</span><div><b dir="auto">${esc(a.fournisseur || a.nom_fichier)}</b>
+            <small>${esc(a.anomalies[0].message)}</small></div></div></td></tr>`).join("")}</tbody></table></div>` : ""}
         <div class="card">
           <header><h3>À relire en priorité</h3><a href="#/factures?relecture=true&valide=false" class="btn petit discret">Tout voir ${icone("fleche")}</a></header>
           ${tableau(aRelire.documents, { titre: "Tout est à jour", texte: "Aucune facture ne demande de relecture.", ico: "verifier" })}

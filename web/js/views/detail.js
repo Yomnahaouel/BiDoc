@@ -59,6 +59,11 @@ function bandeau(doc) {
   return `<div class="bandeau ok">${icone("verifier")}<span>Aucune alerte de confiance. Comparez avec la facture, puis validez.</span></div>`;
 }
 
+function anomaliesHtml(liste) {
+  if (!liste.length) return "";
+  return liste.map((a) => `<div class="bandeau ${a.gravite === "haute" ? "bad" : "warn"}">${icone("alerte")}<span><b>${a.type === "doublon" ? "Doublon" : "Anomalie"}</b> — ${esc(a.message)}</span></div>`).join("");
+}
+
 function lignesCarte(lignes) {
   return `<div class="card lignes" style="margin-top:20px">
     <header><h3>Lignes de détail</h3>
@@ -73,6 +78,7 @@ export async function detail(racine, ctx, id) {
   let minuteur = null;
   let lignes = [];
   let lignesInitiales = "";
+  let anomalies = [];
   const arreter = () => { clearTimeout(minuteur); minuteur = null; };
 
   ctx.entete("Facture", "", "");
@@ -90,8 +96,13 @@ export async function detail(racine, ctx, id) {
   };
   document.addEventListener("keydown", surFrappe);
 
+  async function chargerAnomalies() {
+    try { anomalies = ((await api.anomalies()).find((a) => a.id === id) || {}).anomalies || []; } catch { anomalies = []; }
+  }
+
   async function recharger() {
     doc = await api.document(id);
+    await chargerAnomalies();
     rendre();
     ctx.rafraichirCompteur();
   }
@@ -193,7 +204,7 @@ export async function detail(racine, ctx, id) {
     }));
     lignesInitiales = JSON.stringify(lignesPourApi(lignes));
 
-    racine.innerHTML = `${bandeau(doc)}
+    racine.innerHTML = `${bandeau(doc)}${anomaliesHtml(anomalies)}
       <div class="relecture">
         ${apercuHtml(doc)}
         <div>
@@ -252,6 +263,7 @@ export async function detail(racine, ctx, id) {
   };
   $("#actions").addEventListener("click", surClicEntete);
 
+  await chargerAnomalies();
   rendre();
 
   return () => {

@@ -22,12 +22,15 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from sqlalchemy.orm import Session, sessionmaker
 
+from api.anomalies import lister_anomalies
+from api.assistant import QuestionIncomprise, interroger
 from api.export import construire_dataframe_export, exporter_csv, exporter_excel
+from api.jeu_donnees import charger_jeux
 from api.pipeline import creer_document_en_cours, traiter_document
 from api.statistiques import calculer_statistiques
 from api.statistiques_metier import calculer_statistiques_metier
 from extraction.cache import CacheLLM
-from extraction.client_llm import ClientLLM, obtenir_client
+from extraction.client_llm import ClientLLM, ErreurLLM, ErreurQuotaLLM, obtenir_client
 from ingestion.detection import FormatNonSupporte, detecter_type_fichier
 from storage.database import creer_fabrique_session, creer_moteur, initialiser_base
 from storage.modeles import Document, StatutDocument
@@ -347,6 +350,33 @@ def statistiques_metier(session: Session = Depends(dependance_session)) -> dict[
     clients, produits les plus présents (calculés sur les valeurs corrigées
     quand elles existent)."""
     return calculer_statistiques_metier(session)
+
+
+@app.get("/anomalies")
+def anomalies(session: Session = Depends(dependance_session)) -> list[dict[str, Any]]:
+    """Factures présentant une anomalie : doublon, montant ou prix inhabituel."""
+    return lister_anomalies(session)
+
+
+class QuestionRequete(BaseModel):
+    question: str
+
+
+@app.post("/assistant")
+def assistant(
+    requete: QuestionRequete,
+    session: Session = Depends(dependance_session),
+    client: ClientLLM = Depends(dependance_client),
+) -> dict[str, Any]:
+    """Répond à une question en langage naturel sur les factures (lecture seule)."""
+    try:
+        return interroger(requete.question, charger_jeux(session), client)
+    except QuestionIncomprise as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ErreurQuotaLLM as exc:
+        raise HTTPException(status_code=429, detail="Quota du service d'IA atteint : réessayez dans une minute.") from exc
+    except ErreurLLM as exc:
+        raise HTTPException(status_code=502, detail="Le service d'IA est indisponible pour le moment.") from exc
 
 
 @app.get("/documents", response_model=HistoriqueReponse)

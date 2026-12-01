@@ -18,6 +18,7 @@ interface de relecture.
 - [Lancer le projet](#lancer-le-projet)
 - [Utiliser l'API](#utiliser-lapi)
 - [Interface web](#interface-web)
+- [Assistant IA, anomalies et Power BI](#assistant-ia-anomalies-et-power-bi)
 - [Générer des factures de test](#générer-des-factures-de-test)
 - [Lancer l'évaluation complète](#lancer-lévaluation-complète)
 - [Tests](#tests)
@@ -163,6 +164,18 @@ les fonctions pures sont testées avec `node --test web/js/util.test.mjs`.
   et clients, produits les plus présents) et onglet *Qualité de la lecture*.
 - **Vérification croisée** : une seconde extraction signale les champs sur lesquels deux lectures
   divergent (`VERIFICATION_CROISEE`, activée par défaut ; elle double les appels au LLM).
+
+## Assistant IA, anomalies et Power BI
+
+- **Assistant IA** (page *Assistant IA*) : pose une question en français ou en arabe (« total facturé par
+  fournisseur », « produits les plus achetés »…). Le modèle ne fait que traduire la question en un plan
+  JSON strictement validé ; c'est l'application qui calcule et rédige la réponse (aucun SQL généré, lecture
+  seule, devises jamais additionnées). Code : `api/assistant.py`.
+- **Anomalies** (`GET /anomalies`, affichées sur l'accueil et dans la facture) : doublons (même fournisseur et
+  même numéro), montant ou prix unitaire très éloignés de l'habituel chez le même fournisseur. Statistiques
+  simples, sans appel au LLM. Code : `api/anomalies.py`.
+- **Power BI** : vues SQL `bi_factures` et `bi_lignes` créées automatiquement sur PostgreSQL ;
+  guide pas à pas dans [docs/POWER_BI.md](docs/POWER_BI.md).
 
 ## Générer des factures de test
 

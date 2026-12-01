@@ -12,6 +12,7 @@ from sqlalchemy import Engine, create_engine, inspect, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from storage.modeles import Base
+from storage.vues_bi import creer_vues_bi
 
 URL_PAR_DEFAUT = "sqlite:///./data/bidoc.db"
 
@@ -55,3 +56,4 @@ def _ajouter_colonnes_manquantes(moteur: Engine) -> None:
 def initialiser_base(moteur: Engine) -> None:
     Base.metadata.create_all(bind=moteur)
     _ajouter_colonnes_manquantes(moteur)
+    creer_vues_bi(moteur)

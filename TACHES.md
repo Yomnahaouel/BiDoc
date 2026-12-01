@@ -113,6 +113,15 @@ dépendances (Tesseract, PostgreSQL, API Groq), pas seulement des simulations.
 | T37 | Rapport de stage | 2 | T32, T33 | Exigences tracées vers les tests et les résultats — **reporté, à faire séparément à la demande de l'utilisateur** |
 | T38 | Diapositives et démonstration de soutenance | 1 | T37 | Démo répétée de bout en bout — **reporté avec T37** |
 
+**Extensions après S6** (hors cahier des charges initial) :
+
+| Tâche | Contenu | Réalisation |
+|---|---|---|
+| X1 ✅ | Interface web (remplace Streamlit) | [web/](web/) |
+| X2 ✅ | Vues SQL et guide Power BI | [storage/vues_bi.py](storage/vues_bi.py), [docs/POWER_BI.md](docs/POWER_BI.md) — vues vérifiées sur PostgreSQL réel |
+| X3 ✅ | Détection d'anomalies (doublons, montants, prix) | [api/anomalies.py](api/anomalies.py) — `GET /anomalies`, 8 tests |
+| X4 ✅ | Assistant IA : question en langage naturel → plan JSON validé → calcul local | [api/assistant.py](api/assistant.py) — `POST /assistant`, 17 tests ; vérifié avec Groq (FR, AR, question hors sujet refusée) |
+
 Marge : T34 et T35 étaient les premières tâches à sacrifier en cas de retard — finalement faites, aucun retard constaté.
 
 **Code terminé (S1-S6 hors T37/T38)** : les 36 tâches de code du projet sont faites,

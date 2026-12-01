@@ -6,6 +6,7 @@ import { accueil } from "./views/accueil.js";
 import { factures } from "./views/factures.js";
 import { detail } from "./views/detail.js";
 import { analyses } from "./views/analyses.js";
+import { assistant } from "./views/assistant.js";
 
 const SUIVI_MS = 2000;
 const ENVOIS_SIMULTANES = 3;
@@ -21,6 +22,7 @@ const MENU = [
   { cle: "accueil", lien: "#/", libelle: "Accueil", ico: "accueil" },
   { cle: "factures", lien: "#/factures", libelle: "Factures", ico: "fichiers" },
   { cle: "analyses", lien: "#/analyses", libelle: "Analyses", ico: "analyses" },
+  { cle: "assistant", lien: "#/assistant", libelle: "Assistant IA", ico: "etincelle" },
 ];
 let aRelire = 0;
 
@@ -45,6 +47,7 @@ function routeCourante() {
   if (morceaux[0] === "factures" && morceaux[1]) return { cle: "factures", id: decodeURIComponent(morceaux[1]), requete };
   if (morceaux[0] === "factures") return { cle: "factures", requete };
   if (morceaux[0] === "analyses") return { cle: "analyses", requete };
+  if (morceaux[0] === "assistant") return { cle: "assistant", requete };
   return { cle: "accueil", requete };
 }
 
@@ -74,6 +77,7 @@ async function afficher() {
     accueil: () => accueil(racine, ctx),
     factures: () => (route.id ? detail(racine, ctx, route.id) : factures(racine, ctx, route.requete)),
     analyses: () => analyses(racine, ctx, route.requete),
+    assistant: () => assistant(racine, ctx),
   };
   try {
     const retour = await vues[route.cle]();

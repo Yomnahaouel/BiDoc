@@ -42,6 +42,8 @@ export const api = {
   document: (id) => json(`/documents/${encodeURIComponent(id)}`),
   statistiques: () => json("/statistiques"),
   metier: () => json("/statistiques/metier"),
+  anomalies: () => json("/anomalies"),
+  demander: (question) => json("/assistant", envoiJson("POST", { question })),
   envoyer: (fichier) => {
     const corps = new FormData();
     corps.append("fichier", fichier, fichier.name);
