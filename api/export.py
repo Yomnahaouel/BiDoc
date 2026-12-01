@@ -4,7 +4,7 @@ Une ligne par document, une colonne par champ extrait (format large, adapté
 à un import dans un tableur ou un logiciel comptable — l'un des usages
 manuels qu'EF-15 vise à alléger). La valeur corrigée (EF-13) prévaut sur la
 valeur extraite quand elle existe, comme dans l'interface de relecture
-(ui/app.py) : l'export reflète le résultat relu, pas la sortie brute du LLM.
+(interface web) : l'export reflète le résultat relu, pas la sortie brute du LLM.
 """
 
 from __future__ import annotations

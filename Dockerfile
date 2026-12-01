@@ -24,6 +24,7 @@ COPY extraction ./extraction
 COPY validation ./validation
 COPY storage ./storage
 COPY api ./api
+COPY web ./web
 COPY eval ./eval
 
 RUN pip install --no-cache-dir -e .

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BiDoc — Factures</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E%3Cpath d='M10 8h8l4 4v12H10z' fill='none' stroke='white' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="side">
+      <div class="brand">
+        <div class="logo"><svg class="i" viewBox="0 0 24 24" style="stroke:#fff"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/></svg></div>
+        <div><b>BiDoc</b><small>Factures FR · AR</small></div>
+      </div>
+      <nav class="nav" id="nav"></nav>
+      <div class="bas">
+        <label for="utilisateur">Votre nom</label>
+        <input id="utilisateur" placeholder="ex. Salma" autocomplete="name">
+      </div>
+    </aside>
+    <main class="main">
+      <div class="topbar">
+        <div><h1 id="titre"></h1><div class="sous" id="sous-titre"></div></div>
+        <div class="actions" id="actions"></div>
+      </div>
+      <div id="vue"></div>
+    </main>
+  </div>
+  <div class="toasts" id="toasts"></div>
+  <div class="plateau invisible" id="plateau"></div>
+  <input type="file" id="selecteur" class="invisible" multiple accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg">
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

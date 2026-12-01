@@ -96,7 +96,7 @@ dépendances (Tesseract, PostgreSQL, API Groq), pas seulement des simulations.
 |---|---|---|---|---|
 | T28 ✅ | `GET /documents` : historique paginé et filtrable | 0,5 | T25 | [api/main.py](api/main.py) — EF-12 ; 8 tests |
 | T29 ✅ | `PATCH /documents/{id}/champs/{nom}` : correction manuelle, valeurs originale et corrigée conservées | 0,5 | T25 | [api/main.py](api/main.py) — EF-13 (côté API) ; 5 tests |
-| T30 ✅ | Streamlit : envoi de document, vue du résultat, champs sous le seuil surlignés, correction | 1,5 | T28, T29 | [ui/app.py](ui/app.py) — EF-13 (côté interface) ; 9 tests, vérifié visuellement (navigateur intégré, API réelle) |
+| T30 ✅ | Interface : envoi de documents, vue du résultat, champs sous le seuil surlignés, correction — d'abord en Streamlit, remplacée par un site web (`web/`) servi par l'API : dépôt multiple, relecture côte à côte, validation, historique filtrable, analyses | 1,5 | T28, T29 | [web/](web/) — EF-13 (côté interface) ; fonctions pures testées (`node --test`), 6 tests d'API, vérifié dans un navigateur réel (dépôt, correction, lignes, validation) |
 | T31 ✅ | Tableau de bord : volume traité, taux de réussite par champ, comparaison par langue | 0,5 | T30 | [api/statistiques.py](api/statistiques.py) — EF-14 ; 16 tests, vérifié visuellement avec 3 documents réels |
 | T32 🔴 ✅ | Évaluation complète + analyse d'erreurs : chaque erreur classée en OCR / LLM / normalisation / validation | 1,5 | T27 | [eval/analyse_erreurs.py](eval/analyse_erreurs.py) + [eval/executer_evaluation.py](eval/executer_evaluation.py) — **8 documents réels (Docker, vrai Groq) : exactitude 91,8 % (FR 99,0 %, AR 76,9 %) ; sur 15 erreurs, 9 « génération » (artefact connu), 5 « OCR », 1 seule « LLM »** — voir docs/CAHIER_DES_CHARGES.md |
 | T33 ✅ | Calibration du seuil : précision et rappel du drapeau de relecture, ajustement de la valeur 0,80 | 0,5 | T32 | [eval/calibration_seuil.py](eval/calibration_seuil.py) — **constat réel (12 documents, 234 mesures) : au seuil 0,80, rappel de seulement 12 % ; F1 optimal à 0,90 (rappel 52 %)** — voir docs/CAHIER_DES_CHARGES.md pour l'explication et la recommandation |
@@ -107,7 +107,7 @@ dépendances (Tesseract, PostgreSQL, API Groq), pas seulement des simulations.
 
 | ID | Tâche | Estim. | Dépend de | Critère de fin |
 |---|---|---|---|---|
-| T34 ⚪ ✅ | Export CSV / Excel | 0,5 | T28 | [api/export.py](api/export.py) — EF-15 ; 16 tests, bouton de téléchargement dans Streamlit |
+| T34 ⚪ ✅ | Export CSV / Excel | 0,5 | T28 | [api/export.py](api/export.py) — EF-15 ; 16 tests, boutons de téléchargement dans la liste des factures |
 | T35 ⚪ ✅ | Traitement par lot | 0,5 | T25 | [api/main.py](api/main.py) — EF-16 ; `POST /documents/lot` ; 4 tests, vérifié réellement (2 PDF + 1 fichier invalide, les deux PDF traités, le fichier invalide rejeté sans bloquer les autres) |
 | T36 ✅ | Couverture de tests, nettoyage du code, README (installation, usage, architecture) | 1 | — | [README.md](README.md) — 278 tests, couverture 94 % (`pytest --cov`), code mort retiré (`storage/database.py`) |
 | T37 | Rapport de stage | 2 | T32, T33 | Exigences tracées vers les tests et les résultats — **reporté, à faire séparément à la demande de l'utilisateur** |

@@ -118,7 +118,7 @@ valeur du choix sur le marché de l'emploi.
 | Extraction sémantique | API LLM (Gemini ou Groq, offres gratuites) | Pas de carte bancaire requise ; résiste à la variabilité des mises en page |
 | Base de données | PostgreSQL, SQLAlchemy | SQLite accepté en développement |
 | API | FastAPI, Uvicorn | Documentation Swagger automatique |
-| Interface | Streamlit | Interface web en Python pur |
+| Interface | Site web (HTML/CSS/JS) servi par l'API | Remplace une première version Streamlit, jugée peu adaptée à un usage métier |
 | Tests | pytest | Tests unitaires par couche |
 | Conteneurisation | Docker, Docker Compose | Reproductibilité |
 | Versionnement | Git, GitHub | Livrable consultable par un recruteur |

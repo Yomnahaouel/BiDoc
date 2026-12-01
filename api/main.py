@@ -18,6 +18,7 @@ from typing import Any
 from dotenv import load_dotenv
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -30,6 +31,7 @@ from extraction.client_llm import ClientLLM, obtenir_client
 from ingestion.detection import FormatNonSupporte, detecter_type_fichier
 from storage.database import creer_fabrique_session, creer_moteur, initialiser_base
 from storage.modeles import Document, StatutDocument
+from validation.score import SEUIL_RELECTURE
 
 load_dotenv()
 
@@ -126,6 +128,10 @@ class DocumentResumeReponse(BaseModel):
     duree_traitement_ms: int | None
     cree_le: str
     valide: bool
+    nb_champs_a_verifier: int
+    fournisseur: str | None = None
+    total_ttc: str | None = None
+    devise: str | None = None
 
 
 class CorrectionChampRequete(BaseModel):
@@ -191,6 +197,21 @@ def _document_vers_reponse(document: Document) -> DocumentReponse:
     )
 
 
+def _valeur_champ(document: Document, nom: str) -> str | None:
+    """Valeur retenue (corrigée si elle existe) d'un champ, en texte."""
+    champ = next((c for c in document.champs if c.nom == nom), None)
+    if champ is None:
+        return None
+    brut = champ.valeur_corrigee if champ.valeur_corrigee is not None else champ.valeur
+    if brut is None:
+        return None
+    try:
+        valeur = json.loads(brut)
+    except json.JSONDecodeError:
+        return brut
+    return None if valeur is None else str(valeur)
+
+
 def _document_vers_resume(document: Document) -> DocumentResumeReponse:
     return DocumentResumeReponse(
         id=document.identifiant_public,
@@ -202,6 +223,12 @@ def _document_vers_resume(document: Document) -> DocumentResumeReponse:
         duree_traitement_ms=document.duree_traitement_ms,
         cree_le=document.cree_le.isoformat(),
         valide=document.valide_le is not None,
+        nb_champs_a_verifier=sum(
+            1 for c in document.champs if c.confiance is not None and c.confiance < SEUIL_RELECTURE
+        ),
+        fournisseur=_valeur_champ(document, "fournisseur_nom"),
+        total_ttc=_valeur_champ(document, "total_ttc"),
+        devise=_valeur_champ(document, "devise"),
     )
 
 
@@ -330,6 +357,7 @@ def lister_documents(
     langue: str | None = None,
     necessite_relecture: bool | None = None,
     valide: bool | None = None,
+    q: str | None = None,
     session: Session = Depends(dependance_session),
 ) -> HistoriqueReponse:
     """EF-12 : historique des traitements, paginé et filtrable par statut,
@@ -350,6 +378,8 @@ def lister_documents(
         requete = requete.filter(Document.necessite_relecture == necessite_relecture)
     if valide is not None:
         requete = requete.filter(Document.valide_le.isnot(None) if valide else Document.valide_le.is_(None))
+    if q:
+        requete = requete.filter(Document.nom_fichier.ilike(f"%{q}%"))
 
     total = requete.count()
     documents = (
@@ -484,3 +514,12 @@ def annuler_validation(identifiant: str, session: Session = Depends(dependance_s
     session.commit()
     session.refresh(document)
     return _document_vers_reponse(document)
+
+
+# --- Site web (interface utilisateur) ---
+# Monté en dernier : un montage sur "/" capte tout chemin non reconnu, il ne
+# doit donc jamais passer avant les routes de l'API (/documents, /statistiques…).
+
+DOSSIER_SITE = Path(__file__).resolve().parent.parent / "web"
+if DOSSIER_SITE.is_dir():
+    app.mount("/", StaticFiles(directory=DOSSIER_SITE, html=True), name="site")

@@ -1,9 +1,0 @@
-[theme]
-primaryColor = "#1A56DB"
-backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F3F5F9"
-textColor = "#1F2937"
-font = "sans serif"
-
-[browser]
-gatherUsageStats = false

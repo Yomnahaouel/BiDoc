@@ -17,7 +17,7 @@ interface de relecture.
 - [Installation](#installation)
 - [Lancer le projet](#lancer-le-projet)
 - [Utiliser l'API](#utiliser-lapi)
-- [Interface de relecture (Streamlit)](#interface-de-relecture-streamlit)
+- [Interface web](#interface-web)
 - [Générer des factures de test](#générer-des-factures-de-test)
 - [Lancer l'évaluation complète](#lancer-lévaluation-complète)
 - [Tests](#tests)
@@ -35,8 +35,8 @@ validation/   règles métier (cohérence arithmétique), score de confiance par
 storage/      modèles SQLAlchemy, connexion à la base de données
 api/          FastAPI : points d'entrée REST, pipeline de bout en bout, export,
               statistiques du tableau de bord
-ui/           interface Streamlit (envoi, consultation, correction, historique,
-              tableau de bord)
+web/          site web (HTML/CSS/JS sans dépendance, servi par l'API) : dépôt de factures,
+              relecture, validation, historique, analyses
 eval/         génération de factures synthétiques FR/AR, dégradation « scan »,
               scripts d'évaluation et d'analyse d'erreurs
 tests/        tests pytest, organisés en miroir des dossiers ci-dessus
@@ -98,7 +98,8 @@ docker compose up --build
 Démarre l'API (port 8000) et PostgreSQL. L'image contient déjà Tesseract (fra + ara)
 et les polices nécessaires au rendu arabe.
 
-- API : [http://localhost:8000](http://localhost:8000)
+- Application web : [http://localhost:8000](http://localhost:8000)
+- API : mêmes adresse, routes `/documents`, `/statistiques`…
 - Documentation Swagger générée automatiquement : [http://localhost:8000/docs](http://localhost:8000/docs)
 
 ### Option B — En local, sans Docker
@@ -143,27 +144,23 @@ curl http://localhost:8000/statistiques
 
 Référence complète et interactive : `/docs` (Swagger) une fois l'API démarrée.
 
-## Interface de relecture (Streamlit)
+## Interface web
 
-L'API doit tourner au préalable (Docker ou local). Dans un second terminal :
-
-```bash
-streamlit run ui/app.py
-```
-
-Ouvre `http://localhost:8501`. Trois onglets : envoi et consultation (avec correction
-de champ), historique (filtres, export CSV/Excel), tableau de bord de qualité.
-L'interface se connecte à l'API via `API_BASE_URL` (`.env`, par défaut
-`http://localhost:8000`).
+Le site est servi par l'API elle-même : il n'y a rien d'autre à lancer. Une fois l'API démarrée
+(Docker ou local), ouvrez `http://localhost:8000`. Pages : **Accueil** (indicateurs, dépôt),
+**Factures** (recherche, filtres, export CSV/Excel), **détail d'une facture** (relecture),
+**Analyses**. Le code est dans `web/` (JavaScript natif, aucune étape de compilation) ;
+les fonctions pures sont testées avec `node --test web/js/util.test.mjs`.
 
 ## Fonctions de l'interface
 
+- **Dépôt** : glisser-déposer de plusieurs factures à la fois, avec suivi de chaque fichier ; la page se met à jour toute seule.
 - **Relecture** : la facture d'origine à côté des champs extraits, champs modifiables, lignes de
   produits en tableau éditable.
 - **Validation** : « Valider cette facture » (signée du nom saisi dans la barre latérale), annulable ;
-  filtre « Validée » dans l'historique.
-- **Tableau de bord** : onglet *Activité* (totaux par devise, montant par mois, principaux fournisseurs
-  et clients, produits les plus présents) et onglet *Qualité de l'extraction*.
+  filtre « Validées » dans la liste des factures.
+- **Analyses** : onglet *Activité* (totaux par devise, montant par mois, principaux fournisseurs
+  et clients, produits les plus présents) et onglet *Qualité de la lecture*.
 - **Vérification croisée** : une seconde extraction signale les champs sur lesquels deux lectures
   divergent (`VERIFICATION_CROISEE`, activée par défaut ; elle double les appels au LLM).
 
