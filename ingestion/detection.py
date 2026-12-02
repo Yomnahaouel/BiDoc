@@ -10,6 +10,7 @@ l'extension (plus robuste : un fichier mal nommé reste détecté correctement).
 
 from __future__ import annotations
 
+import io
 from enum import Enum
 from pathlib import Path
 
@@ -53,6 +54,25 @@ def detecter_type_fichier(contenu: bytes) -> TypeFichier:
     raise FormatNonSupporte(
         "Format de fichier non reconnu : seuls PDF, PNG et JPEG sont acceptés (EF-01)."
     )
+
+
+def verifier_lisible(contenu: bytes, type_fichier: TypeFichier) -> None:
+    """Refuse un fichier dont les octets annoncent le bon format mais qui est
+    corrompu ou vide (inutile de le traiter : il échouerait plus tard, après
+    avoir occupé la file d'attente). Lève `FormatNonSupporte`."""
+    try:
+        if type_fichier == TypeFichier.PDF:
+            pdf = pdfium.PdfDocument(contenu)
+            try:
+                if len(pdf) < 1:
+                    raise ValueError("aucune page")
+            finally:
+                pdf.close()
+        else:
+            with Image.open(io.BytesIO(contenu)) as image:
+                image.verify()
+    except Exception as exc:  # noqa: BLE001 — toute lecture impossible = fichier inutilisable
+        raise FormatNonSupporte("Fichier corrompu ou illisible : impossible de l'ouvrir.") from exc
 
 
 def compter_caracteres_par_page(chemin_pdf: Path) -> list[int]:

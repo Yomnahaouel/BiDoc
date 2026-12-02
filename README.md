@@ -19,6 +19,7 @@ interface de relecture.
 - [Installation](#installation)
 - [Lancer le projet](#lancer-le-projet)
 - [Utiliser l'API](#utiliser-lapi)
+- [Configuration (`.env`)](#configuration-env)
 - [Interface web](#interface-web)
 - [Assistant IA, anomalies et Power BI](#assistant-ia-anomalies-et-power-bi)
 - [Générer des factures de test](#générer-des-factures-de-test)
@@ -147,6 +148,20 @@ curl http://localhost:8000/statistiques
 
 Référence complète et interactive : `/docs` (Swagger) une fois l'API démarrée.
 
+## Configuration (`.env`)
+
+| Variable | Rôle | Défaut |
+|---|---|---|
+| `LLM_PROVIDER`, `GROQ_API_KEY` / `GEMINI_API_KEY` | Service d'IA utilisé et sa clé | — |
+| `CONFIDENCE_THRESHOLD` | Seuil sous lequel un champ est « à vérifier » | `0.80` |
+| `VERIFICATION_CROISEE` | Seconde extraction de contrôle (double les appels à l'IA) | `true` |
+| `TRAITEMENTS_SIMULTANES` | Factures lues en même temps | `1` |
+| `TAILLE_MAX_ENVOI_MO` | Taille maximale d'un fichier envoyé | `15` |
+| `ACCES_MOT_DE_PASSE` | Si renseigné : le site et l'API demandent ce mot de passe (fenêtre de connexion du navigateur, nom d'utilisateur libre) | vide = accès libre |
+
+Le fichier `.env` n'est jamais versionné. Les fichiers envoyés sont vérifiés (format, taille,
+fichier non corrompu) avant d'être mis en file d'attente.
+
 ## Interface web
 
 Le site est servi par l'API elle-même : il n'y a rien d'autre à lancer. Une fois l'API démarrée
@@ -216,7 +231,8 @@ lecture directe (plus rapide, ne nécessite pas Tesseract).
 pytest
 ```
 
-320 tests. Ceux qui nécessitent un vrai Tesseract sont automatiquement sautés si
+356 tests Python (plus 14 tests JavaScript : `node --test web/js/util.test.mjs`), exécutés à chaque envoi par
+l'intégration continue GitHub. Ceux qui nécessitent un vrai Tesseract sont automatiquement sautés si
 l'exécutable n'est pas trouvé sur le PATH (`pytest.mark.skipif`) ; tous les modules
 concernés ont été vérifiés avec un Tesseract réel dans un conteneur Docker (cf.
 [TACHES.md](TACHES.md)).
@@ -225,7 +241,7 @@ concernés ont été vérifiés avec un Tesseract réel dans un conteneur Docker
 pytest --cov=. --cov-report=term-missing
 ```
 
-Couverture globale : 94 %.
+Couverture globale : 96 %.
 
 ## Limitations connues
 
@@ -236,7 +252,15 @@ Deux constats réels, documentés en détail dans
    l'arabe reshapé : la lecture directe (`texte_direct`) d'un PDF arabe généré par ce
    projet renvoie des glyphes déformés, pas le texte logique — un artefact du jeu de
    données de test, indépendant du pipeline réel (le chemin OCR n'est pas affecté).
-2. **Le seuil de relecture par défaut (0,80)** a un rappel mesuré de seulement 12 % sur
-   un échantillon réel : la plupart des erreurs ne sont pas signalées. Le F1 optimal
-   observé est à 0,90. Non modifié dans le code sur un échantillon aussi petit — à
-   confirmer sur le jeu complet.
+2. **Le drapeau « à relire » reste imparfait.** Sans vérification croisée, le seuil 0,80 ne
+   signalait que 15 % des erreurs réelles ; la seconde extraction indépendante
+   (`VERIFICATION_CROISEE`, activée par défaut) porte ce rappel à 40 % (F1 de 0,25 à 0,48,
+   mesure réelle sur 18 documents) au prix d'un second appel au service d'IA par facture.
+   60 % des erreurs restent non signalées : les deux lectures partagent le même texte source,
+   donc une erreur d'OCR n'est pas détectée.
+3. **L'OCR de l'arabe scanné est la partie la plus faible** : sur un scan arabe dégradé, le
+   fournisseur et plusieurs champs sont lus de travers (l'application les signale alors à
+   relire). Le français scanné est lu correctement.
+4. **Offre gratuite du service d'IA** : le débit (8 000 tokens/min avec Groq) borne le nombre de
+   factures lues par minute. La file d'attente lit une facture à la fois et retente
+   automatiquement après un dépassement de quota ; un gros lot est donc lent, pas perdu.

@@ -25,6 +25,15 @@ from storage.modeles import Champ, Document, EvenementJournal, NiveauJournal, St
 from validation.regles import executer_toutes_les_regles, regles_echouees
 from validation.score import calculer_score_confiance, necessite_relecture
 
+MESSAGE_LECTURE_INCERTAINE = (
+    "Lecture trop incertaine : le texte de ce document est trop dégradé ou incomplet pour en "
+    "extraire une facture fiable. Essayez avec une image plus nette, ou relancez la lecture."
+)
+
+
+class ErreurLectureIncertaine(Exception):
+    """Échec d'extraction présenté à l'utilisateur sans le jargon technique."""
+
 
 def verification_croisee_activee() -> bool:
     """Active la seconde extraction indépendante (extraction/verification.py).
@@ -83,8 +92,8 @@ def traiter_document(document: Document, chemin_fichier: Path, session, client: 
         try:
             facture = extraire_facture(client, cache, resultat_lecture.texte)
         except ErreurExtractionLLM as exc:
-            journaliser("extraction", NiveauJournal.ERREUR, str(exc))
-            raise
+            journaliser("extraction", NiveauJournal.ERREUR, str(exc))  # détail technique, pour le journal
+            raise ErreurLectureIncertaine(MESSAGE_LECTURE_INCERTAINE) from exc
         journaliser("extraction", NiveauJournal.INFO, "extraction LLM réussie")
 
         resultats_regles = executer_toutes_les_regles(facture)

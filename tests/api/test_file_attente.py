@@ -151,3 +151,38 @@ def test_les_traitements_interrompus_sont_marques_en_echec_au_demarrage(tmp_path
         assert en_cours.message_erreur == MESSAGE_INTERROMPU
         assert termine.statut == module_api.StatutDocument.TERMINE
         assert marquer_traitements_interrompus(session) == 0
+
+
+def test_l_attente_indiquee_par_le_fournisseur_l_emporte_si_elle_est_plus_longue():
+    assert module_api._attente_avant_reprise("Quota Groq dépassé (HTTP 429). Nouvel essai possible dans 50 s.", 30.0) == 53.0
+    assert module_api._attente_avant_reprise("Quota Groq dépassé (HTTP 429). Nouvel essai possible dans 5 s.", 30.0) == 30.0
+    assert module_api._attente_avant_reprise("Quota Groq dépassé (HTTP 429).", 30.0) == 30.0
+    assert module_api._attente_avant_reprise(None, 30.0) == 30.0
+
+
+def test_un_quota_epuise_pour_longtemps_n_est_pas_retente(client_api, monkeypatch):
+    class QuotaLong:
+        appels = 0
+
+        def generer(self, prompt):
+            QuotaLong.appels += 1
+            raise ErreurQuotaLLM("Quota Groq dépassé (HTTP 429). Nouvel essai possible dans 900 s.", 900)
+
+    monkeypatch.setattr(module_api, "ATTENTES_QUOTA_SECONDES", (0.0, 0.0, 0.0))
+    identifiant = _envoyer(client_api, QuotaLong())
+    document = client_api.get(f"/documents/{identifiant}").json()
+    assert document["statut"] == "echec"
+    assert "900 s" in document["message_erreur"]
+    assert QuotaLong.appels == 1
+
+
+def test_une_lecture_incertaine_donne_un_message_comprehensible(client_api):
+    class Vide:
+        def generer(self, prompt):
+            return json.dumps({"fournisseur_nom": None})
+
+    identifiant = _envoyer(client_api, Vide())
+    document = client_api.get(f"/documents/{identifiant}").json()
+    assert document["statut"] == "echec"
+    assert document["message_erreur"].startswith("Lecture trop incertaine")
+    assert "validation error" not in document["message_erreur"]

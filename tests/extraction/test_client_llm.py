@@ -115,3 +115,24 @@ def test_obtenir_client_groq_avec_cle(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "cle-test")
     client = obtenir_client("groq")
     assert isinstance(client, ClientGroq)
+
+
+def test_quota_groq_retient_l_attente_indiquee_par_le_fournisseur():
+    def gestionnaire(requete: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, headers={"retry-after": "12"}, json={"error": "quota"})
+
+    client = ClientGroq(cle_api="x", client_http=_client_avec_reponse(gestionnaire))
+    with pytest.raises(ErreurQuotaLLM) as erreur:
+        client.generer("prompt")
+    assert erreur.value.attente_secondes == 12
+    assert "dans 12 s" in str(erreur.value)
+
+
+def test_quota_sans_en_tete_retry_after():
+    def gestionnaire(requete: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, json={"error": "quota"})
+
+    client = ClientGroq(cle_api="x", client_http=_client_avec_reponse(gestionnaire))
+    with pytest.raises(ErreurQuotaLLM) as erreur:
+        client.generer("prompt")
+    assert erreur.value.attente_secondes is None

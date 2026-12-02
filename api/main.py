@@ -9,10 +9,13 @@ la tâche de fond qui exécute le pipeline (T24) après la réponse HTTP.
 
 from __future__ import annotations
 
+import base64
 import datetime
+import hmac
 import io
 import json
 import os
+import re
 import threading
 import time
 from collections.abc import Generator
@@ -21,7 +24,7 @@ from typing import Any
 
 import pypdfium2 as pdfium
 from dotenv import load_dotenv
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Response, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -36,7 +39,7 @@ from api.statistiques import calculer_statistiques
 from api.statistiques_metier import calculer_statistiques_metier
 from extraction.cache import CacheLLM
 from extraction.client_llm import ClientLLM, ErreurLLM, ErreurQuotaLLM, obtenir_client
-from ingestion.detection import FormatNonSupporte, detecter_type_fichier
+from ingestion.detection import FormatNonSupporte, detecter_type_fichier, verifier_lisible
 from storage.database import creer_fabrique_session, creer_moteur, initialiser_base
 from storage.modeles import Document, StatutDocument
 from validation.score import SEUIL_RELECTURE
@@ -100,6 +103,33 @@ def dependance_client() -> ClientLLM:
 
 def dependance_cache() -> CacheLLM:
     return CacheLLM()
+
+
+TAILLE_PAGE_MAX = 100
+
+
+# --- Accès protégé (optionnel) ---
+
+
+@app.middleware("http")
+async def exiger_mot_de_passe(request: Request, appel_suivant):
+    """Si ACCES_MOT_DE_PASSE est défini, tout (site et API) exige ce mot de passe
+    (authentification HTTP « Basic » : le navigateur affiche sa propre fenêtre
+    de connexion ; le nom d'utilisateur est libre). Sans variable, l'accès est
+    libre (développement). `/sante` reste public (supervision Docker)."""
+    attendu = os.environ.get("ACCES_MOT_DE_PASSE", "")
+    if not attendu or request.url.path == "/sante":
+        return await appel_suivant(request)
+    try:
+        schema, _, encode = request.headers.get("authorization", "").partition(" ")
+        fourni = base64.b64decode(encode).decode("utf-8").partition(":")[2] if schema.lower() == "basic" else ""
+    except (ValueError, UnicodeDecodeError):
+        fourni = ""
+    if not hmac.compare_digest(fourni.encode("utf-8"), attendu.encode("utf-8")):
+        return Response(
+            "Authentification requise.", status_code=401, headers={"WWW-Authenticate": 'Basic realm="BiDoc"'}
+        )
+    return await appel_suivant(request)
 
 
 # --- Schémas de réponse ---
@@ -255,9 +285,22 @@ def _document_vers_resume(document: Document) -> DocumentResumeReponse:
 # File d'attente : au plus N factures sont traitées en même temps (les autres
 # attendent leur tour) et un échec dû au quota du service d'IA est retenté
 # automatiquement après une pause, au lieu de laisser la facture en échec.
-TRAITEMENTS_SIMULTANES = max(1, int(os.environ.get("TRAITEMENTS_SIMULTANES", "2")))
-ATTENTES_QUOTA_SECONDES = (20.0, 45.0, 70.0)
+# Par défaut une seule lecture à la fois : chaque facture coûte 2 appels au service
+# d'IA (extraction + vérification croisée) et l'offre gratuite est limitée en débit.
+TRAITEMENTS_SIMULTANES = max(1, int(os.environ.get("TRAITEMENTS_SIMULTANES", "1")))
+# Pauses minimales entre deux tentatives ; si le fournisseur indique une attente
+# plus longue (Retry-After), c'est elle qui s'applique.
+ATTENTES_QUOTA_SECONDES = (30.0, 60.0, 60.0, 90.0, 90.0, 120.0)
+# Au-delà de cette attente, inutile de laisser la facture « en cours » : on la
+# marque en échec (le message indique quand réessayer ; « Relancer » la reprendra).
+ATTENTE_QUOTA_MAX_SECONDES = 300.0
+_RE_ATTENTE = re.compile(r"dans (\d+) s")
 _PLACES_DE_TRAITEMENT = threading.BoundedSemaphore(TRAITEMENTS_SIMULTANES)
+
+
+def _attente_avant_reprise(document_message: str | None, minimum: float) -> float:
+    trouve = _RE_ATTENTE.search(document_message or "")
+    return max(minimum, float(trouve.group(1)) + 3.0) if trouve else minimum
 
 
 def _echec_de_quota(document: Document) -> bool:
@@ -278,6 +321,9 @@ def _traiter_en_arriere_plan(
                 if not _echec_de_quota(document) or tentative == len(ATTENTES_QUOTA_SECONDES):
                     return
                 # Quota atteint : la facture reste « en cours » pendant la pause.
+                attente = _attente_avant_reprise(document.message_erreur, ATTENTES_QUOTA_SECONDES[tentative])
+                if attente > ATTENTE_QUOTA_MAX_SECONDES:
+                    return  # quota (souvent journalier) épuisé pour longtemps : l'échec, avec sa durée, est explicite
                 document.champs.clear()
                 document.evenements.clear()
                 document.statut = StatutDocument.EN_COURS
@@ -285,7 +331,7 @@ def _traiter_en_arriere_plan(
                 session.commit()
             finally:
                 session.close()
-        time.sleep(ATTENTES_QUOTA_SECONDES[tentative])
+        time.sleep(attente)
 
 
 # --- Routes ---
@@ -294,6 +340,14 @@ def _traiter_en_arriere_plan(
 @app.get("/sante")
 def sante() -> dict[str, str]:
     return {"statut": "ok"}
+
+
+def taille_max_octets() -> int:
+    """Taille maximale d'un fichier envoyé (TAILLE_MAX_ENVOI_MO, 15 Mo par défaut)."""
+    try:
+        return int(float(os.environ.get("TAILLE_MAX_ENVOI_MO", "15")) * 1024 * 1024)
+    except ValueError:
+        return 15 * 1024 * 1024
 
 
 def _accepter_document(
@@ -310,8 +364,14 @@ def _accepter_document(
     programme le traitement en tâche de fond. Un format non supporté est
     rapporté dans la réponse (statut "rejete"), pas levé en exception : un
     lot ne doit pas échouer en bloc à cause d'un seul fichier invalide."""
+    if len(contenu) > taille_max_octets():
+        return ElementLotReponse(
+            nom_fichier=nom_fichier, id=None, statut="rejete",
+            erreur=f"Fichier trop volumineux (maximum {taille_max_octets() // (1024 * 1024)} Mo).",
+        )
     try:
         type_fichier = detecter_type_fichier(contenu)
+        verifier_lisible(contenu, type_fichier)
     except FormatNonSupporte as exc:
         return ElementLotReponse(nom_fichier=nom_fichier, id=None, statut="rejete", erreur=str(exc))
 
@@ -338,12 +398,13 @@ async def envoyer_document(
     """EF-10 : accepte un document (PDF, PNG, JPEG) et retourne un
     identifiant de traitement. Le pipeline (T24) s'exécute en tâche de
     fond ; l'état d'avancement se consulte via `GET /documents/{id}`."""
-    contenu = await fichier.read()
+    contenu = await fichier.read(taille_max_octets() + 1)
     resultat = _accepter_document(
         contenu, fichier.filename or "document", taches_de_fond, fabrique, session, client, cache
     )
     if resultat.statut == "rejete":
-        raise HTTPException(status_code=422, detail=resultat.erreur)
+        trop_gros = (resultat.erreur or "").startswith("Fichier trop volumineux")
+        raise HTTPException(status_code=413 if trop_gros else 422, detail=resultat.erreur)
     return DocumentEnvoyeReponse(id=resultat.id, statut=resultat.statut)
 
 
@@ -362,7 +423,7 @@ async def envoyer_lot_documents(
     ensuite le pipeline (T24) en tâche de fond, comme à l'envoi unitaire."""
     elements = []
     for fichier in fichiers:
-        contenu = await fichier.read()
+        contenu = await fichier.read(taille_max_octets() + 1)
         elements.append(
             _accepter_document(
                 contenu, fichier.filename or "document", taches_de_fond, fabrique, session, client, cache
@@ -436,6 +497,7 @@ def lister_documents(
     langue et drapeau de relecture. Trié du plus récent au plus ancien."""
     if page < 1 or taille_page < 1:
         raise HTTPException(status_code=422, detail="page et taille_page doivent être ≥ 1")
+    taille_page = min(taille_page, TAILLE_PAGE_MAX)
 
     requete = session.query(Document)
     if statut is not None:

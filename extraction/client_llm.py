@@ -38,7 +38,24 @@ class ErreurLLM(Exception):
 
 
 class ErreurQuotaLLM(ErreurLLM):
-    """Quota de l'offre gratuite dépassé (HTTP 429)."""
+    """Quota de l'offre gratuite dépassé (HTTP 429). `attente_secondes` : durée
+    d'attente indiquée par le fournisseur (en-tête Retry-After), si elle l'est."""
+
+    def __init__(self, message: str, attente_secondes: float | None = None):
+        super().__init__(message)
+        self.attente_secondes = attente_secondes
+
+
+def _attente_indiquee(reponse: httpx.Response) -> float | None:
+    try:
+        return max(0.0, float(reponse.headers.get("retry-after", "")))
+    except ValueError:
+        return None
+
+
+def _message_quota(fournisseur: str, attente: float | None) -> str:
+    suite = f" Nouvel essai possible dans {attente:.0f} s." if attente is not None else ""
+    return f"Quota {fournisseur} dépassé (HTTP 429).{suite}"
 
 
 class ErreurReseauLLM(ErreurLLM):
@@ -86,7 +103,8 @@ class ClientGemini(ClientLLM):
                 client.close()
 
         if reponse.status_code == 429:
-            raise ErreurQuotaLLM("Quota Gemini dépassé (HTTP 429).")
+            attente = _attente_indiquee(reponse)
+            raise ErreurQuotaLLM(_message_quota("Gemini", attente), attente)
         if reponse.status_code >= 400:
             raise ErreurLLM(f"Erreur Gemini HTTP {reponse.status_code} : {reponse.text[:500]}")
 
@@ -129,7 +147,8 @@ class ClientGroq(ClientLLM):
                 client.close()
 
         if reponse.status_code == 429:
-            raise ErreurQuotaLLM("Quota Groq dépassé (HTTP 429).")
+            attente = _attente_indiquee(reponse)
+            raise ErreurQuotaLLM(_message_quota("Groq", attente), attente)
         if reponse.status_code >= 400:
             raise ErreurLLM(f"Erreur Groq HTTP {reponse.status_code} : {reponse.text[:500]}")
 
